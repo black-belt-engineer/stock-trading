@@ -13,8 +13,6 @@ async function start(): Promise<void> {
 
   const { app, healthService, marketDataService, kafkaConsumerService } = await buildApp(config, log);
 
-  await marketDataService.initialize();
-
   const consumer = await kafkaConsumerService.connect();
 
   void kafkaConsumerService.subscribeAndRun(consumer, async (event, message) => {
