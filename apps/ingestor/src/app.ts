@@ -1,5 +1,5 @@
 import { isAppError } from "@stock-platform/errors";
-import { createLogger } from "@stock-platform/logger";
+import type { Logger } from "@stock-platform/logger";
 import { closeRedisClient, createRedisClient } from "@stock-platform/redis";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -11,16 +11,12 @@ import { PriceEventService } from "./services/price-event.service.js";
 
 export async function buildApp(
   config: AppConfig,
+  log: Logger,
 ): Promise<{
   app: FastifyInstance;
   ingestionService: IngestionService;
   kafkaProducer: KafkaProducerService;
 }> {
-  const log = createLogger("ingestor", {
-    level: config.LOG_LEVEL,
-    environment: config.NODE_ENV,
-  });
-
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.setErrorHandler((error, _request, reply) => {

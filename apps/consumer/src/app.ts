@@ -1,7 +1,7 @@
 import { isAppError } from "@stock-platform/errors";
 import { dbPlugin } from "@stock-platform/db";
 import { redisPlugin } from "@stock-platform/redis";
-import { createLogger } from "@stock-platform/logger";
+import type { Logger } from "@stock-platform/logger";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AppConfig } from "./config/index.js";
@@ -19,12 +19,7 @@ export type ConsumerApp = {
   kafkaConsumerService: KafkaConsumerService;
 };
 
-export async function buildApp(config: AppConfig): Promise<ConsumerApp> {
-  const log = createLogger("consumer", {
-    level: config.LOG_LEVEL,
-    environment: config.NODE_ENV,
-  });
-
+export async function buildApp(config: AppConfig, log: Logger): Promise<ConsumerApp> {
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.setErrorHandler((error, _request, reply) => {

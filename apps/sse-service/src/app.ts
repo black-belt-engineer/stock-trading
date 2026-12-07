@@ -2,7 +2,7 @@ import { createJwtGuard } from "@stock-platform/auth-guard";
 import { dbPlugin } from "@stock-platform/db";
 import { isAppError } from "@stock-platform/errors";
 import { redisPlugin } from "@stock-platform/redis";
-import { createLogger } from "@stock-platform/logger";
+import type { Logger } from "@stock-platform/logger";
 import { PRICE_UPDATES_STREAM_KEY, streamQuoteFromLatest, type StreamQuote } from "@stock-platform/types";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -22,12 +22,7 @@ import { createRedisStreamReader } from "./services/redis-stream-reader.js";
 import { StreamHub } from "./services/stream-hub.service.js";
 import { TicksService } from "./services/ticks.service.js";
 
-export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
-  const log = createLogger("sse-service", {
-    level: config.LOG_LEVEL,
-    environment: config.NODE_ENV,
-  });
-
+export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.setErrorHandler((error, _request, reply) => {

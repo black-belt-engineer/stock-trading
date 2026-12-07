@@ -1,6 +1,6 @@
 import { hkdfSync } from "node:crypto";
 import { isAppError } from "@stock-platform/errors";
-import { createLogger } from "@stock-platform/logger";
+import type { Logger } from "@stock-platform/logger";
 import { redisPlugin } from "@stock-platform/redis";
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -18,9 +18,7 @@ function deriveCookieSecret(sessionKey: string): Buffer {
   return Buffer.from(hkdfSync("sha256", Buffer.from(sessionKey, "base64url"), "", "bff cookie signing", 32));
 }
 
-export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
-  const log = createLogger("bff", { level: config.LOG_LEVEL, environment: config.NODE_ENV });
-
+export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((error: Error, _request, reply) => {

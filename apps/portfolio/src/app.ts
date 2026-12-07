@@ -1,7 +1,7 @@
 import { createJwtGuard } from "@stock-platform/auth-guard";
 import { dbPlugin } from "@stock-platform/db";
 import { isAppError } from "@stock-platform/errors";
-import { createLogger } from "@stock-platform/logger";
+import type { Logger } from "@stock-platform/logger";
 import { redisPlugin } from "@stock-platform/redis";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -29,12 +29,7 @@ import { WatchlistService } from "./services/watchlist.service.js";
  * The portfolio service (Q4): per-user data for the watchlist (P1), price alerts (P2) and
  * paper trading (P3). The browser reaches it only through the BFF, which adds the bearer token.
  */
-export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
-  const log = createLogger("portfolio", {
-    level: config.LOG_LEVEL,
-    environment: config.NODE_ENV,
-  });
-
+export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.setErrorHandler((error, _request, reply) => {
@@ -114,7 +109,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
 export function createCleanup(
   config: AppConfig,
   userData: UserDataRepository,
-  log: ReturnType<typeof createLogger>,
+  log: Logger,
 ): CleanupService | null {
   if (config.KC_PORTFOLIO_CLIENT_SECRET === "") return null;
   const users = new KeycloakUsers({

@@ -1,4 +1,4 @@
-import { createLogger } from "@stock-platform/logger";
+import type { Logger } from "@stock-platform/logger";
 import { redisPlugin } from "@stock-platform/redis";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AppConfig } from "./config/index.js";
@@ -8,8 +8,7 @@ import { KeycloakUsers } from "./services/keycloak-users.js";
 import { createMailTransport } from "./services/mail-transport.js";
 import { WelcomeService } from "./services/welcome.service.js";
 
-export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
-  const log = createLogger("mailer", { level: config.LOG_LEVEL, environment: config.NODE_ENV });
+export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   await app.register(redisPlugin, { url: config.REDIS_URL });
   await app.register(healthRoutes);

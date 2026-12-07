@@ -1,20 +1,17 @@
 import { loadLocalEnv } from "@stock-platform/env";
-import { createLogger } from "@stock-platform/logger";
+import { configureLogger, createLogger } from "@stock-platform/logger";
 import { loadConfig } from "./config/index.js";
 import { buildApp } from "./app.js";
 
-const bootstrapLog = createLogger("ingestor");
+const log = createLogger("ingestor");
 
-loadLocalEnv({ importMetaUrl: import.meta.url, log: bootstrapLog });
+loadLocalEnv({ importMetaUrl: import.meta.url, log });
 
 async function start(): Promise<void> {
   const config = loadConfig();
-  const log = createLogger("ingestor", {
-    level: config.LOG_LEVEL,
-    environment: config.NODE_ENV,
-  });
+  configureLogger(log, { level: config.LOG_LEVEL, environment: config.NODE_ENV });
 
-  const { app, ingestionService, kafkaProducer } = await buildApp(config);
+  const { app, ingestionService, kafkaProducer } = await buildApp(config, log);
 
   ingestionService.start();
 
@@ -35,16 +32,16 @@ async function start(): Promise<void> {
 }
 
 start().catch((err: unknown) => {
-  bootstrapLog.error({ err }, "Fatal error");
+  log.error({ err }, "Fatal error");
   process.exit(1);
 });
 
 process.on("uncaughtException", (err) => {
-  bootstrapLog.error({ err }, "Uncaught exception");
+  log.error({ err }, "Uncaught exception");
   process.exit(1);
 });
 
 process.on("unhandledRejection", (reason) => {
-  bootstrapLog.error({ reason }, "Unhandled rejection");
+  log.error({ reason }, "Unhandled rejection");
   process.exit(1);
 });
