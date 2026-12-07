@@ -1,4 +1,4 @@
-import { loadLocalEnv } from "@stock-platform/env";
+import { loadLocalEnv, runService } from "@stock-platform/env";
 import { configureLogger, createLogger } from "@stock-platform/logger";
 import { loadConfig } from "./config/index.js";
 import { buildApp } from "./app.js";
@@ -7,41 +7,25 @@ const log = createLogger("ingestor");
 
 loadLocalEnv({ importMetaUrl: import.meta.url, log });
 
-async function start(): Promise<void> {
-  const config = loadConfig();
-  configureLogger(log, { level: config.LOG_LEVEL, environment: config.NODE_ENV });
+runService({
+  name: "ingestor",
+  log,
+  start: async () => {
+    const config = loadConfig();
+    configureLogger(log, { level: config.LOG_LEVEL, environment: config.NODE_ENV });
 
-  const { app, ingestionService, kafkaProducer } = await buildApp(config, log);
+    const { app, ingestionService, kafkaProducer } = await buildApp(config, log);
 
-  ingestionService.start();
+    ingestionService.start();
 
-  await app.listen({ port: config.PORT, host: "0.0.0.0" });
-  log.info({ port: config.PORT }, "HTTP server listening");
+    await app.listen({ port: config.PORT, host: "0.0.0.0" });
+    log.info({ port: config.PORT }, "HTTP server listening");
 
-  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-    log.info({ signal }, "Shutting down");
-    await ingestionService.stop();
-    await app.close();
-    await kafkaProducer.disconnect();
-    log.info("HTTP server closed");
-    process.exit(0);
-  };
-
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-}
-
-start().catch((err: unknown) => {
-  log.error({ err }, "Fatal error");
-  process.exit(1);
-});
-
-process.on("uncaughtException", (err) => {
-  log.error({ err }, "Uncaught exception");
-  process.exit(1);
-});
-
-process.on("unhandledRejection", (reason) => {
-  log.error({ reason }, "Unhandled rejection");
-  process.exit(1);
+    return async () => {
+      await ingestionService.stop();
+      await app.close();
+      await kafkaProducer.disconnect();
+      log.info("HTTP server closed");
+    };
+  },
 });
