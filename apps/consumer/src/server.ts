@@ -15,16 +15,18 @@ async function start(): Promise<void> {
 
   const consumer = await kafkaConsumerService.connect();
 
-  void kafkaConsumerService.subscribeAndRun(consumer, async (event, message) => {
+  void kafkaConsumerService.subscribeAndRun(consumer, async (ticks, applied) => {
     try {
-      const result = await marketDataService.persistPriceEvent(event, message);
-      if (result === "older") {
-        // Stored, and counted toward the day, but not shown: a newer tick already is.
-        log.info({ idempotencyKey: message.idempotencyKey }, "Tick arrived after a newer one");
-      }
-      healthService.recordMessageProcessed();
+      await marketDataService.persistBatch(ticks, async (tick, result) => {
+        if (result === "older") {
+          // Stored, and counted toward the day, but not shown: a newer tick already is.
+          log.info({ idempotencyKey: tick.idempotencyKey }, "Tick arrived after a newer one");
+        }
+        healthService.recordMessageProcessed();
+        await applied(tick);
+      });
     } catch (err) {
-      log.error({ err, idempotencyKey: message.idempotencyKey }, "Failed to process message");
+      log.error({ err, ticks: ticks.length }, "Failed to process batch");
       throw err;
     }
   });

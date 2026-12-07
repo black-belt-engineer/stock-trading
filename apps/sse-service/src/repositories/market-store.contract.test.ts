@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runMigrations } from "@stock-platform/db";
-import { INSERT_TICK_SQL, insertTickValues } from "@stock-platform/market-store";
+import { insertTicksStatement } from "@stock-platform/market-store";
 import type { PriceEvent } from "@stock-platform/types";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { TickRepository } from "./tick.repository.js";
 /**
  * Contract between the consumer (writer) and this service (reader) of the market tables.
  * It creates a scratch database, runs the consumer's own migrations, writes ticks with the
- * consumer's insert statement from `@stock-platform/market-store`, and reads them back through
+ * consumer's batch insert statement from `@stock-platform/market-store`, and reads them back through
  * this service's repositories. A change on either side that breaks the other fails here.
  *
  * Needs a TimescaleDB server: `CONTRACT_DATABASE_URL` is a URL to it with the right to create
@@ -81,10 +81,11 @@ describe.skipIf(ADMIN_URL === undefined)("market store contract (consumer → SS
     await admin.query(`CREATE DATABASE ${database}`);
     pool = new pg.Pool({ connectionString: urlFor(database, ADMIN_URL), max: 4 });
     await runMigrations(pool, { dir: CONSUMER_MIGRATIONS, table: "consumer_schema_migrations" });
-    // The last one repeats the first delivery: the insert must ignore it.
-    for (const event of [...ticks, firstTick]) {
-      await pool.query(INSERT_TICK_SQL, insertTickValues(event, `${event.symbol}:${event.timestamp}`));
-    }
+    // One statement, as the consumer writes a batch. The last row repeats the first delivery
+    // within the same statement: the insert must ignore it.
+    const rows = [...ticks, firstTick].map((event) => ({ event, idempotencyKey: `${event.symbol}:${event.timestamp}` }));
+    const { text, values } = insertTicksStatement(rows);
+    await pool.query(text, values);
   }, 60_000);
 
   afterAll(async () => {

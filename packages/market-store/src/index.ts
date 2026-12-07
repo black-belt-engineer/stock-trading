@@ -43,25 +43,46 @@ export function numericOrNull(value: unknown): number | null {
   return null;
 }
 
-/**
- * Inserts one tick. `$1` is the event time in epoch ms. A repeated delivery of the same Kafka
- * message (same idempotency key and time) is a no-op.
- */
-export const INSERT_TICK_SQL = `
-  INSERT INTO ${STOCK_TICKS_TABLE} (time, symbol, price, size, side, idempotency_key, source)
-  VALUES (to_timestamp($1 / 1000.0), $2, $3, $4, $5, $6, $7)
-  ON CONFLICT (idempotency_key, time) DO NOTHING
-`;
+/** A tick to store and the Kafka record key it arrived with. */
+export type TickToInsert = {
+  event: PriceEvent;
+  idempotencyKey: string;
+};
 
-/** The parameters of {@link INSERT_TICK_SQL}, in order. */
-export function insertTickValues(event: PriceEvent, idempotencyKey: string): unknown[] {
-  return [
-    event.timestamp,
-    event.symbol,
-    event.price,
-    event.size,
-    sideToStored(event.side),
-    idempotencyKey,
-    event.source,
-  ];
+/** Values per row of {@link insertTicksStatement}. Postgres allows 65,535 parameters a statement. */
+const PARAMS_PER_ROW = 7;
+
+/** The most rows one statement may hold, well under the parameter limit. */
+export const MAX_TICKS_PER_INSERT = 1_000;
+
+/**
+ * One multi-row insert for `ticks` (1 to {@link MAX_TICKS_PER_INSERT}). The time is the event
+ * time in epoch ms. A tick already stored, or repeated within `ticks` (a duplicate Kafka
+ * delivery), is skipped: `ON CONFLICT DO NOTHING` also covers rows of the same statement.
+ */
+export function insertTicksStatement(ticks: readonly TickToInsert[]): { text: string; values: unknown[] } {
+  if (ticks.length === 0 || ticks.length > MAX_TICKS_PER_INSERT) {
+    throw new RangeError(`insertTicksStatement takes 1 to ${MAX_TICKS_PER_INSERT} ticks, got ${ticks.length}`);
+  }
+  const values: unknown[] = [];
+  const rows: string[] = [];
+  ticks.forEach(({ event, idempotencyKey }, index) => {
+    const p = index * PARAMS_PER_ROW;
+    rows.push(`(to_timestamp($${p + 1} / 1000.0), $${p + 2}, $${p + 3}, $${p + 4}, $${p + 5}, $${p + 6}, $${p + 7})`);
+    values.push(
+      event.timestamp,
+      event.symbol,
+      event.price,
+      event.size,
+      sideToStored(event.side),
+      idempotencyKey,
+      event.source,
+    );
+  });
+  const text = `
+    INSERT INTO ${STOCK_TICKS_TABLE} (time, symbol, price, size, side, idempotency_key, source)
+    VALUES ${rows.join(",\n           ")}
+    ON CONFLICT (idempotency_key, time) DO NOTHING
+  `;
+  return { text, values };
 }
