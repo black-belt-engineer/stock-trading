@@ -9,10 +9,10 @@ import org.keycloak.events.admin.OperationType;
 import org.keycloak.events.admin.ResourceType;
 
 /**
- * The one message the listener publishes: {@code {"type":"user.deleted","userId":…,"occurredAt":…,"source":…}}.
+ * Published when an account is deleted: {@code {"type":"user.deleted","userId":…,"occurredAt":…,"source":…}}.
  * Only the user id leaves Keycloak: no email, no name.
  */
-public record UserDeleted(String userId, long occurredAt, String source) {
+public record UserDeleted(String userId, long occurredAt, String source) implements IdentityEvent {
 
   // Keycloak user ids are UUIDs. Anything else is not published (and could not break the JSON).
   private static final Pattern USER_ID = Pattern.compile("^[0-9a-fA-F-]{36}$");
@@ -38,7 +38,13 @@ public record UserDeleted(String userId, long occurredAt, String source) {
     return Optional.of(new UserDeleted(match.group(1), event.getTime(), "admin"));
   }
 
+  @Override
+  public String type() {
+    return "user.deleted";
+  }
+
   /** The message value. Every field is a UUID, a number or a fixed word, so nothing needs escaping. */
+  @Override
   public String toJson() {
     return "{\"type\":\"user.deleted\",\"userId\":\"" + userId + "\",\"occurredAt\":" + occurredAt
         + ",\"source\":\"" + source + "\"}";

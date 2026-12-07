@@ -8,9 +8,24 @@ export type UserDeletedEvent = {
   source: "self" | "admin";
 };
 
+/** Other types on the topic that this service has no use for: skipped without a warning. */
+const OTHER_KNOWN_TYPES: ReadonlySet<string> = new Set(["user.registered"]);
+
+/** `true` for a well-formed message of a type this service ignores on purpose. */
+export function isIgnoredIdentityEvent(raw: string): boolean {
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return false;
+    const type: unknown = Reflect.get(value, "type");
+    return typeof type === "string" && OTHER_KNOWN_TYPES.has(type);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Reads one message value. Anything that is not a well-formed `user.deleted` is `null`: other
- * event types may join the topic later (the plan's `user.registered`), and a malformed message
+ * event types share the topic (`user.registered`, for the mailer), and a malformed message
  * must not stop the consumer.
  */
 export function parseIdentityEvent(raw: string): UserDeletedEvent | null {

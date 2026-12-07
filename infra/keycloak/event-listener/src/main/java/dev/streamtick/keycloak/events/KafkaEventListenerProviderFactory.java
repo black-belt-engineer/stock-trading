@@ -29,7 +29,7 @@ public final class KafkaEventListenerProviderFactory implements EventListenerPro
   public void init(Config.Scope config) {
     bootstrapServers = config.get("bootstrapServers", "kafka:29092");
     topic = config.get("topic", "identity.events");
-    LOG.infof("stock-kafka listener: user deletions go to %s on %s", topic, bootstrapServers);
+    LOG.infof("stock-kafka listener: user deletions and registrations go to %s on %s", topic, bootstrapServers);
   }
 
   @Override

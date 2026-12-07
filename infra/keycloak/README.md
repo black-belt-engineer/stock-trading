@@ -31,7 +31,7 @@ That deletes the realm, which also deletes its users and sessions, and reimports
 | User profile | `username`, `email`, `firstName` labelled "Name" | One name field, like the register form (owner decision, 2026-11-18). `lastName` is removed, so the ID token's `name` claim is just that field. The lengths match the old schema: email ≤ 254, name 1–100. |
 
 | Events | saved for 7 days: login, register, logout, profile and password updates, `DELETE_ACCOUNT` and their errors | For debugging. An explicit list, so routine events such as token refreshes are not stored. The list only limits what is saved: event listeners get every event. |
-| `eventsListeners` | `jboss-logging`, `stock-kafka` | `stock-kafka` is the K6 listener (`event-listener/`): it publishes `user.deleted` to the Kafka topic `identity.events` when a user deletes their account (`DELETE_ACCOUNT`) or an admin deletes a user. Listing it replaces Keycloak's default list, so `jboss-logging` is listed too. Its broker and topic are SPI options in `docker-compose.yml`. |
+| `eventsListeners` | `jboss-logging`, `stock-kafka` | `stock-kafka` is the K6 listener (`event-listener/`): it publishes `user.deleted` to the Kafka topic `identity.events` when a user deletes their account (`DELETE_ACCOUNT`) or an admin deletes a user, and `user.registered` when an account is created (`REGISTER`, for the mailer's welcome email). Listing it replaces Keycloak's default list, so `jboss-logging` is listed too. Its broker and topic are SPI options in `docker-compose.yml`. |
 | `adminEventsEnabled` | `true`, without representations | So an admin's `DELETE` of a user is an event the listener sees. Without details, no user data is stored with it. |
 | `roles`, `defaultRole` | `default-roles-stock-platform` with `offline_access`, `uma_authorization` and the `account` roles `view-profile`, `manage-account`, `delete-account` | `delete-account` must be a default role from the first import, or the `delete_account` action fails for every user. Declaring the default role replaces Keycloak's, so the two realm roles it contains are declared too, or the import fails. |
 | `requiredActions` | Keycloak's 14 defaults, with `delete_account` enabled | A `requiredActions` list replaces the defaults instead of adding to them, so all are listed. Without them `UPDATE_PROFILE` and `UPDATE_PASSWORD` (the Settings buttons) would not exist. The values are those of a fresh 26.8 realm; check again after a Keycloak upgrade adds actions. |
@@ -76,13 +76,25 @@ The portfolio service's nightly cleanup (K6) asks Keycloak whether the users it 
 | `secret` | `${KC_PORTFOLIO_CLIENT_SECRET}` | Generated into `.env.local` by `scripts/dev.sh`. |
 | User `service-account-stock-portfolio` | client role `realm-management/view-users` only | Enough for `GET /admin/realms/stock-platform/users/{id}` (`404` means deleted). It cannot change anything. |
 
+### Client `stock-mailer` and its service account
+
+The mailer (`apps/mailer`) looks up a new user's email and name for the welcome email. The events carry only the user id.
+
+| Setting | Value | Why |
+|---|---|---|
+| `serviceAccountsEnabled` | `true`, every flow off | It only uses the client credentials grant; nobody logs in with it. |
+| `secret` | `${KC_MAILER_CLIENT_SECRET}` | Generated into `.env.local` by `scripts/dev.sh`. |
+| User `service-account-stock-mailer` | client role `realm-management/view-users` only | Enough for `GET /admin/realms/stock-platform/users/{id}`. It cannot change anything. |
+
 ## The `stock-kafka` event listener (`event-listener/`)
 
 A Maven module (Java 21, `kafka-clients` shaded and relocated into the JAR). `scripts/dev.sh` builds `target/stock-kafka-listener.jar` and copies it into `providers/`.
 
-- Publishes `{ "type": "user.deleted", "userId": "<sub>", "occurredAt": <epoch ms>, "source": "self" | "admin" }`, keyed by the user id. Nothing else leaves Keycloak.
-- Only after Keycloak's transaction commits, so a deletion that rolls back is never announced.
-- Sends on a background thread with short timeouts (at most about 10 s). A send that fails is logged at `ERROR` with the user id; the portfolio service's nightly cleanup repairs it. Nothing it does can fail the user's request.
+- Publishes two messages, keyed by the user id. Nothing else leaves Keycloak.
+  - `{ "type": "user.deleted", "userId": "<sub>", "occurredAt": <epoch ms>, "source": "self" | "admin" }`, read by the portfolio service.
+  - `{ "type": "user.registered", "userId": "<sub>", "occurredAt": <epoch ms> }` on `REGISTER`, which Keycloak fires for the sign-up form and for a first sign-in with Google. Read by the mailer.
+- Only after Keycloak's transaction commits, so a deletion or registration that rolls back is never announced.
+- Sends on a background thread with short timeouts (at most about 10 s). A send that fails is logged at `ERROR` with the user id and is lost: for a deletion the portfolio service's nightly cleanup repairs it; for a registration no welcome email goes out. Nothing it does can fail the user's request.
 - The producer is created at the first event, so a broker that is down when Keycloak starts does not stop Keycloak.
 - Broker and topic: `--spi-events-listener--stock-kafka--bootstrap-servers=kafka:29092` and `--…--topic=identity.events` in compose. `kafka:29092` is Redpanda's listener for containers; `localhost:9092` is for apps on the host.
 - `mvn -f infra/keycloak/event-listener/pom.xml package` builds and runs its unit tests.

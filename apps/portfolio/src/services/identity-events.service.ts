@@ -1,6 +1,6 @@
 import { createKafkaWithEnsuredTopic, type Consumer } from "@stock-platform/kafka";
 import type { Logger } from "@stock-platform/logger";
-import { parseIdentityEvent } from "../models/identity-event.js";
+import { isIgnoredIdentityEvent, parseIdentityEvent } from "../models/identity-event.js";
 
 export type IdentityEventsOptions = {
   brokers: string;
@@ -66,7 +66,9 @@ export class IdentityEventsService {
         eachMessage: async ({ partition, message }) => {
           const raw = message.value?.toString() ?? "";
           const event = parseIdentityEvent(raw);
-          if (event === null) {
+          if (event === null && isIgnoredIdentityEvent(raw)) {
+            log.debug({ topic, partition, offset: message.offset }, "Skipped an identity event for other services");
+          } else if (event === null) {
             log.warn({ topic, partition, offset: message.offset }, "Skipped an identity event that is not a user.deleted");
           } else {
             // A failure here throws: the offset is not committed and kafkajs retries the message.

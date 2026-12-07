@@ -9,9 +9,9 @@ import org.keycloak.models.AbstractKeycloakTransaction;
 import org.keycloak.models.KeycloakSession;
 
 /**
- * Per-request listener. A deletion is published only after Keycloak's transaction has committed,
- * so a deletion that fails and rolls back is never announced. Nothing thrown here may reach
- * Keycloak: it runs inside the user's deletion request.
+ * Per-request listener. A deletion or a registration is published only after Keycloak's
+ * transaction has committed, so one that fails and rolls back is never announced. Nothing thrown
+ * here may reach Keycloak: it runs inside the user's own request.
  */
 final class KafkaEventListenerProvider implements EventListenerProvider {
 
@@ -28,7 +28,9 @@ final class KafkaEventListenerProvider implements EventListenerProvider {
   @Override
   public void onEvent(Event event) {
     try {
-      publishAfterCommit(UserDeleted.fromUserEvent(event));
+      Optional<? extends IdentityEvent> published = UserDeleted.fromUserEvent(event);
+      if (published.isEmpty()) published = UserRegistered.fromUserEvent(event);
+      publishAfterCommit(published);
     } catch (RuntimeException e) {
       LOG.error("stock-kafka listener failed on a user event", e);
     }
@@ -43,9 +45,9 @@ final class KafkaEventListenerProvider implements EventListenerProvider {
     }
   }
 
-  private void publishAfterCommit(Optional<UserDeleted> deleted) {
-    if (deleted.isEmpty()) return;
-    UserDeleted event = deleted.get();
+  private void publishAfterCommit(Optional<? extends IdentityEvent> candidate) {
+    if (candidate.isEmpty()) return;
+    IdentityEvent event = candidate.get();
     session.getTransactionManager().enlistAfterCompletion(new AbstractKeycloakTransaction() {
       @Override
       protected void commitImpl() {
@@ -54,7 +56,7 @@ final class KafkaEventListenerProvider implements EventListenerProvider {
 
       @Override
       protected void rollbackImpl() {
-        // The user was not deleted after all.
+        // The deletion or registration did not happen after all.
       }
     });
   }

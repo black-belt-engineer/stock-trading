@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIdentityEvent } from "./identity-event.js";
+import { isIgnoredIdentityEvent, parseIdentityEvent } from "./identity-event.js";
 
 const ID = "876fa7db-9db6-4027-b24e-dc5d4d9e5600";
 
@@ -18,5 +18,12 @@ describe("parseIdentityEvent", () => {
     expect(parseIdentityEvent(`{"type":"user.deleted","userId":"not-a-uuid"}`)).toBeNull();
     expect(parseIdentityEvent("not json")).toBeNull();
     expect(parseIdentityEvent("null")).toBeNull();
+  });
+
+  it("knows which other types are ignored on purpose", () => {
+    expect(isIgnoredIdentityEvent(`{"type":"user.registered","userId":"${ID}","occurredAt":1}`)).toBe(true);
+    expect(isIgnoredIdentityEvent(`{"type":"user.renamed"}`)).toBe(false);
+    expect(isIgnoredIdentityEvent("not json")).toBe(false);
+    expect(isIgnoredIdentityEvent("null")).toBe(false);
   });
 });

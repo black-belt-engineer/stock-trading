@@ -177,6 +177,27 @@
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false"
       }
+    },
+    {
+      "clientId": "stock-mailer",
+      "name": "Streamtick mailer",
+      "description": "Welcome email: a service account that can only look users up (realm-management/view-users).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_MAILER_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "consentRequired": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      }
     }
   ],
 
@@ -185,6 +206,12 @@
       "username": "service-account-stock-portfolio",
       "enabled": true,
       "serviceAccountClientId": "stock-portfolio",
+      "clientRoles": { "realm-management": ["view-users"] }
+    },
+    {
+      "username": "service-account-stock-mailer",
+      "enabled": true,
+      "serviceAccountClientId": "stock-mailer",
       "clientRoles": { "realm-management": ["view-users"] }
     }
   ],

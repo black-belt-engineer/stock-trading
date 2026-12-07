@@ -13,12 +13,13 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.jboss.logging.Logger;
 
 /**
- * Sends {@link UserDeleted} messages to Kafka, keyed by the user id, without ever blocking or
+ * Sends {@link IdentityEvent} messages to Kafka, keyed by the user id, without ever blocking or
  * failing the Keycloak request that caused them.
  *
  * <p>{@code send()} can block while it waits for broker metadata, so every send runs on one
  * background thread. The producer retries for a few seconds; a message that still fails is logged
- * at ERROR with the user id, and the portfolio service's nightly cleanup removes the rows instead.
+ * at ERROR with the user id and is lost: for a deletion the portfolio service's nightly cleanup
+ * removes the rows instead; for a registration no welcome email is sent.
  * One instance per Keycloak node, created by the factory; {@link KafkaProducer} is thread-safe.
  */
 public final class IdentityEventPublisher implements AutoCloseable {
@@ -63,25 +64,25 @@ public final class IdentityEventPublisher implements AutoCloseable {
   }
 
   /** Queues the message and returns at once. Never throws. */
-  public void publish(UserDeleted event) {
+  public void publish(IdentityEvent event) {
     try {
       sender.execute(() -> send(event));
     } catch (RejectedExecutionException e) {
-      LOG.errorf("Not published (listener shutting down): user.deleted for user %s", event.userId());
+      LOG.errorf("Not published (listener shutting down): %s for user %s", event.type(), event.userId());
     }
   }
 
-  private void send(UserDeleted event) {
+  private void send(IdentityEvent event) {
     try {
       producer.send(new ProducerRecord<>(topic, event.userId(), event.toJson()), (metadata, error) -> {
         if (error != null) {
-          LOG.errorf(error, "Could not publish user.deleted for user %s to %s; the nightly cleanup will remove the data", event.userId(), topic);
+          LOG.errorf(error, "Could not publish %s for user %s to %s", event.type(), event.userId(), topic);
         } else {
-          LOG.infof("Published user.deleted for user %s (%s) to %s", event.userId(), event.source(), topic);
+          LOG.infof("Published %s for user %s to %s", event.type(), event.userId(), topic);
         }
       });
     } catch (RuntimeException e) {
-      LOG.errorf(e, "Could not publish user.deleted for user %s to %s; the nightly cleanup will remove the data", event.userId(), topic);
+      LOG.errorf(e, "Could not publish %s for user %s to %s", event.type(), event.userId(), topic);
     }
   }
 
