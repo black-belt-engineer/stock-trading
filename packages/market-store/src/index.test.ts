@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { numericOrNull, sideFromStored, sideToStored } from "./index.js";
+import type { PriceEvent } from "@stock-platform/types";
+import { insertTicksStatement, MAX_TICKS_PER_INSERT, numericOrNull, sideFromStored, sideToStored } from "./index.js";
+
+function event(timestamp: number): PriceEvent {
+  return {
+    symbol: "AAPL",
+    name: "Apple",
+    price: 1.5,
+    previousPrice: 1.5,
+    changePercent: 0,
+    volume: 10,
+    timestamp,
+    source: "fake",
+    size: 10,
+    side: "sell",
+    exchange: "XNAS",
+    conditions: [],
+  };
+}
 
 describe("side encoding", () => {
   it("round-trips both sides", () => {
@@ -25,5 +43,24 @@ describe("numericOrNull", () => {
     expect(numericOrNull(" ")).toBeNull();
     expect(numericOrNull(Number.NaN)).toBeNull();
     expect(numericOrNull("abc")).toBeNull();
+  });
+});
+
+describe("insertTicksStatement", () => {
+  it("numbers seven parameters per row, in column order", () => {
+    const { text, values } = insertTicksStatement([
+      { event: event(1000), idempotencyKey: "AAPL:1000" },
+      { event: event(2000), idempotencyKey: "AAPL:2000" },
+    ]);
+    expect(text).toContain("($1 / 1000.0), $2, $3, $4, $5, $6, $7)");
+    expect(text).toContain("($8 / 1000.0), $9, $10, $11, $12, $13, $14)");
+    expect(text).not.toContain("$15");
+    expect(values).toEqual([1000, "AAPL", 1.5, 10, -1, "AAPL:1000", "fake", 2000, "AAPL", 1.5, 10, -1, "AAPL:2000", "fake"]);
+  });
+
+  it("refuses an empty or oversized batch", () => {
+    expect(() => insertTicksStatement([])).toThrow(RangeError);
+    const many = Array.from({ length: MAX_TICKS_PER_INSERT + 1 }, (_, i) => ({ event: event(i), idempotencyKey: `k${i}` }));
+    expect(() => insertTicksStatement(many)).toThrow(RangeError);
   });
 });
