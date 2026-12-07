@@ -9,6 +9,8 @@ export type Migration = {
   sql: string;
   /** sha256 of the file, hex. A file changed after it ran is refused. */
   checksum: string;
+  /** The file's first line is {@link NO_TRANSACTION_DIRECTIVE}: it runs outside a transaction. */
+  transactional: boolean;
 };
 
 /** A row of the service's migrations table. */
@@ -35,6 +37,20 @@ export type RunMigrationsOptions = {
 /** Four digits, an underscore, then lower-case words: `0002_paper_trading.sql`. */
 const FILE_PATTERN = /^(\d{4})_[a-z0-9_]+\.sql$/;
 const TABLE_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/;
+
+/**
+ * First line of a migration that Postgres refuses to run in a transaction block, such as
+ * `CREATE INDEX CONCURRENTLY` or a TimescaleDB continuous aggregate created `WITH DATA`.
+ * Such a file must hold **one** statement (several statements sent together form an implicit
+ * transaction) and must be safe to run again (`IF NOT EXISTS`): if the process dies between the
+ * statement and its row in the history table, the next start runs it a second time.
+ */
+export const NO_TRANSACTION_DIRECTIVE = "-- migrate:no-transaction";
+
+function isTransactional(sql: string): boolean {
+  const firstLine = sql.split("\n", 1)[0] ?? "";
+  return firstLine.trim() !== NO_TRANSACTION_DIRECTIVE;
+}
 
 export class MigrationError extends Error {
   constructor(message: string) {
@@ -67,7 +83,7 @@ export async function readMigrations(dir: string): Promise<Migration[]> {
     }
     numbers.add(number);
     const sql = await readFile(join(dir, name), "utf8");
-    migrations.push({ name, sql, checksum: checksumOf(sql) });
+    migrations.push({ name, sql, checksum: checksumOf(sql), transactional: isTransactional(sql) });
   }
   return migrations;
 }
@@ -113,7 +129,8 @@ function appliedOf(row: unknown): AppliedMigration | null {
  * stops the run; the ones before it stay applied. A session advisory lock makes a second
  * instance starting at the same moment wait, then find nothing left to do.
  *
- * A file cannot use statements that refuse a transaction (`CREATE INDEX CONCURRENTLY`).
+ * A file whose first line is {@link NO_TRANSACTION_DIRECTIVE} runs without a transaction; see
+ * there for what such a file must look like.
  * Returns the names of the migrations it ran.
  */
 export async function runMigrations(pool: Pool, options: RunMigrationsOptions): Promise<string[]> {
@@ -157,6 +174,11 @@ async function applyPending(
   const applied = result.rows.map(appliedOf).filter((row): row is AppliedMigration => row !== null);
   const pending = planMigrations(files, applied);
   for (const migration of pending) {
+    if (!migration.transactional) {
+      await applyWithoutTransaction(client, table, migration);
+      log?.info(`Applied migration ${migration.name} (no transaction)`);
+      continue;
+    }
     await client.query("BEGIN");
     try {
       // No parameters: the simple query protocol, so a file may hold several statements.
@@ -174,4 +196,14 @@ async function applyPending(
     log?.info(`Applied migration ${migration.name}`);
   }
   return pending.map((migration) => migration.name);
+}
+
+async function applyWithoutTransaction(client: PoolClient, table: string, migration: Migration): Promise<void> {
+  try {
+    await client.query(migration.sql);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new MigrationError(`Migration ${migration.name} failed (it ran without a transaction): ${reason}`);
+  }
+  await client.query(`INSERT INTO ${table} (name, checksum) VALUES ($1, $2)`, [migration.name, migration.checksum]);
 }

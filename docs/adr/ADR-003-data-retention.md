@@ -8,7 +8,7 @@ Date: 2026-11-25.
 
 | Data | Where | Kept | Set in |
 |---|---|---|---|
-| Raw ticks | `stock_ticks` (hypertable, 1-day chunks) | 30 days, compressed after 2 days | `apps/consumer/src/repositories/tick-housekeeping.ts` |
+| Raw ticks | `stock_ticks` (hypertable, 1-day chunks) | 30 days, compressed after 2 days | `apps/consumer/migrations/0001`–`0003` |
 | 1-minute candles | `candles_1m` (continuous aggregate) | Forever | same |
 | Price messages | Kafka topic `stock-prices` | 12 hours, 1-hour segments | `packages/kafka/src/price-topic.ts`, `scripts/dev.sh` |
 | Idempotency markers | Redis `consumer:processed:*` | 24 hours (`EX 86400`, phase 01) | `apps/consumer` |
@@ -41,13 +41,13 @@ Date: 2026-11-25.
 
 **Decision:** New chunks are 1 day long (`set_chunk_time_interval`). Retention and compression act on whole chunks, so this lets them act day by day. A retention policy drops chunks older than 30 days. A columnstore policy compresses chunks older than 2 days, with `segmentby = 'symbol'` and `orderby = 'time DESC, idempotency_key'`. The key is in the order-by so the unique index `(idempotency_key, time)` stays cheap to check on compressed chunks. A duplicate into a compressed chunk is still ignored by `ON CONFLICT DO NOTHING` (checked).
 
-The order is fixed: aggregate first, then compression, then retention. If the aggregate cannot be set up, the consumer logs a warning and leaves retention off. Without TimescaleDB, or if the hypertable cannot be created, no policy is set, and the warning says so.
+The order is fixed: aggregate first, then compression, then retention. They are the consumer's migrations `0001_stock_ticks.sql` (table, hypertable, chunk interval), `0002_candles_1m.sql` (the aggregate, `WITH DATA`, run without a transaction because TimescaleDB refuses one) and `0003_tick_housekeeping.sql` (the three policies). TimescaleDB is required: if the extension, the hypertable or the aggregate cannot be created, the migration fails and the consumer does not start, so retention can never be on without the aggregate. (Until the migrations, the consumer set all this up at every start and only logged a warning when a step failed.)
 
 **Consequences:**
 
 - **Positive:** Disk use levels off at about 30 days of ticks. Compressed chunks are a fraction of their size.
 - **Negative:** Tick history and CSV export return nothing for ranges older than 30 days. Writing to a compressed chunk is slower. Ticks arrive at most 12 hours late (§3), well inside the 2-day horizon.
-- **Changing a value:** every `add_*_policy` call uses `if_not_exists`, which keeps an existing policy unchanged. The consumer logs a warning at start when a policy differs from the constants. To apply a new value, remove the old policy by hand (`remove_retention_policy('stock_ticks')`, `remove_columnstore_policy('stock_ticks')` or `remove_continuous_aggregate_policy('candles_1m')`) and restart the consumer. Before shortening the aggregate's refresh window or the raw retention, re-read §1.
+- **Changing a value:** every `add_*_policy` call uses `if_not_exists`, which keeps an existing policy unchanged, and a migration that already ran can never be edited (its checksum is checked). To apply a new value, add a new migration that removes the old policy (`remove_retention_policy('stock_ticks')`, `remove_columnstore_policy('stock_ticks')` or `remove_continuous_aggregate_policy('candles_1m')`) and adds it again with the new value. Before shortening the aggregate's refresh window or the raw retention, re-read §1.
 
 ---
 

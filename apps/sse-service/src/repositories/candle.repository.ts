@@ -1,4 +1,5 @@
 import { AppError } from "@stock-platform/errors";
+import { CANDLES_1M_VIEW, numericOrNull } from "@stock-platform/market-store";
 import type { Pool } from "pg";
 import type { CandleWindow } from "../models/candles.js";
 
@@ -15,27 +16,17 @@ export type CandleRow = {
   volume: number;
 };
 
-/** `pg` returns DOUBLE PRECISION as a number and NUMERIC (the `size` sum) as a string. */
-function finiteNumber(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
 function toCandleRow(row: unknown): CandleRow | null {
   if (typeof row !== "object" || row === null) return null;
-  const start = finiteNumber(Reflect.get(row, "bucket_ms"));
-  const lastTrade = finiteNumber(Reflect.get(row, "last_trade_ms"));
-  const open = finiteNumber(Reflect.get(row, "open"));
-  const high = finiteNumber(Reflect.get(row, "high"));
-  const low = finiteNumber(Reflect.get(row, "low"));
-  const close = finiteNumber(Reflect.get(row, "close"));
+  const start = numericOrNull(Reflect.get(row, "bucket_ms"));
+  const lastTrade = numericOrNull(Reflect.get(row, "last_trade_ms"));
+  const open = numericOrNull(Reflect.get(row, "open"));
+  const high = numericOrNull(Reflect.get(row, "high"));
+  const low = numericOrNull(Reflect.get(row, "low"));
+  const close = numericOrNull(Reflect.get(row, "close"));
   if (start === null || lastTrade === null || open === null || high === null || low === null || close === null) return null;
   // Rows older than the current schema can lack a size; they add nothing to the volume.
-  const volume = finiteNumber(Reflect.get(row, "volume")) ?? 0;
+  const volume = numericOrNull(Reflect.get(row, "volume")) ?? 0;
   return { start, lastTrade, open, high, low, close, volume };
 }
 
@@ -98,7 +89,7 @@ export class CandleRepository {
           last(close, bucket) AS close,
           sum(volume) AS volume,
           extract(epoch FROM max(last_trade))::float8 * 1000 AS last_trade_ms
-        FROM candles_1m
+        FROM ${CANDLES_1M_VIEW}
         WHERE symbol = $1 AND bucket >= $2::timestamptz AND bucket < $3::timestamptz
         GROUP BY 1
         ORDER BY 1
@@ -120,7 +111,7 @@ export class CandleRepository {
     try {
       const result = await this.db.query(
         `
-        SELECT close FROM candles_1m
+        SELECT close FROM ${CANDLES_1M_VIEW}
         WHERE symbol = $1 AND bucket < $2::timestamptz
         ORDER BY bucket DESC
         LIMIT 1
@@ -128,7 +119,7 @@ export class CandleRepository {
         [symbol, new Date(before).toISOString()],
       );
       const row: unknown = result.rows[0];
-      return typeof row === "object" && row !== null ? finiteNumber(Reflect.get(row, "close")) : null;
+      return typeof row === "object" && row !== null ? numericOrNull(Reflect.get(row, "close")) : null;
     } catch (err) {
       if (isMissingAggregate(err)) throw missingAggregateError();
       throw err;

@@ -5,6 +5,7 @@ export { dbPlugin, type DbPluginOptions } from "./plugin.js";
 export {
   checksumOf,
   MigrationError,
+  NO_TRANSACTION_DIRECTIVE,
   planMigrations,
   readMigrations,
   runMigrations,
