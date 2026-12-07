@@ -1,3 +1,4 @@
+import { numericOrNull, sideFromStored, STOCK_TICKS_TABLE } from "@stock-platform/market-store";
 import type { Pool } from "pg";
 import Cursor from "pg-cursor";
 import type { TimeRange } from "../models/tick-query.js";
@@ -12,25 +13,6 @@ const TICK_COLUMNS = `
   to_char(time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS exact_time,
   idempotency_key, price, size, side`;
 
-/** `pg` returns DOUBLE PRECISION as a number and NUMERIC as a string. */
-function numberOrNull(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-/** The consumer stores the side as 1 (buy) or -1 (sell). */
-function sideOf(value: unknown): TickRow["side"] {
-  if (value === 1) return "buy";
-  if (value === -1) return "sell";
-  return null;
-}
-
 function toTickRow(row: unknown): TickRow | null {
   if (typeof row !== "object" || row === null) return null;
   const exactTime: unknown = Reflect.get(row, "exact_time");
@@ -41,9 +23,9 @@ function toTickRow(row: unknown): TickRow | null {
   return {
     id: key,
     time: new Date(ms).toISOString(),
-    price: numberOrNull(Reflect.get(row, "price")),
-    size: numberOrNull(Reflect.get(row, "size")),
-    side: sideOf(Reflect.get(row, "side")),
+    price: numericOrNull(Reflect.get(row, "price")),
+    size: numericOrNull(Reflect.get(row, "size")),
+    side: sideFromStored(Reflect.get(row, "side")),
     cursor: { time: exactTime, key },
   };
 }
@@ -76,7 +58,7 @@ export class TickRepository {
     const result = await this.db.query(
       `
       SELECT ${TICK_COLUMNS}
-      FROM stock_ticks
+      FROM ${STOCK_TICKS_TABLE}
       WHERE symbol = $1 AND time >= $2::timestamptz AND time < $3::timestamptz
         ${keyset}
       ORDER BY time DESC, idempotency_key DESC
@@ -91,13 +73,13 @@ export class TickRepository {
   async countInRange(symbol: string, range: TimeRange): Promise<number> {
     const result = await this.db.query(
       `
-      SELECT count(*) AS n FROM stock_ticks
+      SELECT count(*) AS n FROM ${STOCK_TICKS_TABLE}
       WHERE symbol = $1 AND time >= $2::timestamptz AND time < $3::timestamptz
     `,
       [symbol, range.from.toISOString(), range.to.toISOString()],
     );
     const row: unknown = result.rows[0];
-    const n = typeof row === "object" && row !== null ? numberOrNull(Reflect.get(row, "n")) : null;
+    const n = typeof row === "object" && row !== null ? numericOrNull(Reflect.get(row, "n")) : null;
     return n ?? 0;
   }
 
@@ -115,7 +97,7 @@ export class TickRepository {
       new Cursor<unknown>(
         `
         SELECT ${TICK_COLUMNS}
-        FROM stock_ticks
+        FROM ${STOCK_TICKS_TABLE}
         WHERE symbol = $1 AND time >= $2::timestamptz AND time < $3::timestamptz
         ORDER BY time ASC, idempotency_key ASC
         LIMIT $4

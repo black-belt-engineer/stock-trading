@@ -93,6 +93,9 @@ importers:
       '@stock-platform/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@stock-platform/market-store':
+        specifier: workspace:*
+        version: link:../../packages/market-store
       '@stock-platform/redis':
         specifier: workspace:*
         version: link:../../packages/redis
@@ -414,6 +417,9 @@ importers:
       '@stock-platform/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@stock-platform/market-store':
+        specifier: workspace:*
+        version: link:../../packages/market-store
       '@stock-platform/redis':
         specifier: workspace:*
         version: link:../../packages/redis
@@ -551,6 +557,19 @@ importers:
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
+
+  packages/market-store:
+    dependencies:
+      '@stock-platform/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.19.17)(vite@6.4.2(@types/node@22.19.17)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.21.0))
 
   packages/redis:
     dependencies:

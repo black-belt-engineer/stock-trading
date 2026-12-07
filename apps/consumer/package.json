@@ -21,6 +21,7 @@
     "@stock-platform/errors": "workspace:*",
     "@stock-platform/kafka": "workspace:*",
     "@stock-platform/logger": "workspace:*",
+    "@stock-platform/market-store": "workspace:*",
     "@stock-platform/redis": "workspace:*",
     "@stock-platform/schemas": "workspace:*",
     "@stock-platform/symbols": "workspace:*",
