@@ -11,7 +11,8 @@
     "test": "vitest run",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
-    "lint": "node -e \"process.exit(0)\""
+    "lint": "node -e \"process.exit(0)\"",
+    "test:contract": "vitest run src/repositories/market-store.contract.test.ts"
   },
   "dependencies": {
     "@fastify/type-provider-typebox": "^5.1.0",
@@ -21,6 +22,7 @@
     "@stock-platform/env": "workspace:*",
     "@stock-platform/errors": "workspace:*",
     "@stock-platform/logger": "workspace:*",
+    "@stock-platform/market-store": "workspace:*",
     "@stock-platform/redis": "workspace:*",
     "@stock-platform/schemas": "workspace:*",
     "@stock-platform/symbols": "workspace:*",
