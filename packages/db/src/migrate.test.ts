@@ -2,10 +2,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checksumOf, MigrationError, planMigrations, readMigrations, type Migration } from "./migrate.js";
+import { checksumOf, MigrationError, NO_TRANSACTION_DIRECTIVE, planMigrations, readMigrations, type Migration } from "./migrate.js";
 
 function migration(name: string, sql = `-- ${name}`): Migration {
-  return { name, sql, checksum: checksumOf(sql) };
+  return { name, sql, checksum: checksumOf(sql), transactional: true };
 }
 
 describe("planMigrations", () => {
@@ -60,6 +60,16 @@ describe("readMigrations", () => {
     const read = await readMigrations(path);
     expect(read.map((m) => m.name)).toEqual(["0001_a.sql", "0002_b.sql"]);
     expect(read[0]?.checksum).toBe(checksumOf("SELECT 1;"));
+  });
+
+  it("marks a file whose first line is the no-transaction directive", async () => {
+    const path = await folder({
+      "0001_a.sql": "SELECT 1;",
+      "0002_b.sql": `${NO_TRANSACTION_DIRECTIVE}\nCREATE INDEX CONCURRENTLY x ON t (a);`,
+      "0003_c.sql": `SELECT 1;\n${NO_TRANSACTION_DIRECTIVE}\n`,
+    });
+    const read = await readMigrations(path);
+    expect(read.map((m) => m.transactional)).toEqual([true, false, true]);
   });
 
   it("refuses a badly named .sql file", async () => {
