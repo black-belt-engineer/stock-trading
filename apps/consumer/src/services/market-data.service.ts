@@ -10,10 +10,6 @@ export class MarketDataService {
     private readonly priceRedisRepository: PriceRedisRepository,
   ) {}
 
-  async initialize(): Promise<void> {
-    await this.stockTickRepository.prepareSchema();
-  }
-
   /**
    * 1. Postgres tick (idempotent on message key). Every tick is stored, also
    *    one that arrives after a newer one.
