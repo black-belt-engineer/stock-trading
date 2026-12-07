@@ -1,6 +1,6 @@
 import { createJwtGuard } from "@stock-platform/auth-guard";
 import { dbPlugin } from "@stock-platform/db";
-import { isAppError } from "@stock-platform/errors";
+import { errorHandlerPlugin } from "@stock-platform/errors";
 import type { Logger } from "@stock-platform/logger";
 import { redisPlugin } from "@stock-platform/redis";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
@@ -32,17 +32,7 @@ import { WatchlistService } from "./services/watchlist.service.js";
 export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
-  app.setErrorHandler((error, _request, reply) => {
-    if (isAppError(error)) {
-      return reply.code(error.statusCode).send({ error: error.message, code: error.code });
-    }
-    // Fastify's schema validation errors carry a `validation` array.
-    if (error instanceof Error && "validation" in error && error.validation) {
-      return reply.code(400).send({ error: error.message, code: "VALIDATION_ERROR" });
-    }
-    log.error({ err: error }, "Unhandled error");
-    return reply.code(500).send({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
-  });
+  await app.register(errorHandlerPlugin, { log });
 
   await app.register(dbPlugin, { connectionString: config.DATABASE_URL });
   // Latest prices (`price:latest:<symbol>`): paper trading fills orders at them (P3).

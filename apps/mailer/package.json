@@ -16,6 +16,7 @@
   "dependencies": {
     "@sinclair/typebox": "^0.34.33",
     "@stock-platform/env": "workspace:*",
+    "@stock-platform/errors": "workspace:*",
     "@stock-platform/kafka": "workspace:*",
     "@stock-platform/logger": "workspace:*",
     "@stock-platform/redis": "workspace:*",

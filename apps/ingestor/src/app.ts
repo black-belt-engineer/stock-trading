@@ -1,4 +1,4 @@
-import { isAppError } from "@stock-platform/errors";
+import { errorHandlerPlugin } from "@stock-platform/errors";
 import type { Logger } from "@stock-platform/logger";
 import { closeRedisClient, createRedisClient } from "@stock-platform/redis";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
@@ -19,16 +19,7 @@ export async function buildApp(
 }> {
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
-  app.setErrorHandler((error, _request, reply) => {
-    if (isAppError(error)) {
-      return reply.code(error.statusCode).send({
-        error: error.message,
-        code: error.code,
-      });
-    }
-    log.error({ err: error }, "Unhandled error");
-    return reply.code(500).send({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
-  });
+  await app.register(errorHandlerPlugin, { log });
 
   const kafkaProducer = new KafkaProducerService(config, log);
   await kafkaProducer.connect();

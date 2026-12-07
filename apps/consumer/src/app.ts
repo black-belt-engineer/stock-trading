@@ -1,4 +1,4 @@
-import { isAppError } from "@stock-platform/errors";
+import { errorHandlerPlugin } from "@stock-platform/errors";
 import { dbPlugin } from "@stock-platform/db";
 import { redisPlugin } from "@stock-platform/redis";
 import type { Logger } from "@stock-platform/logger";
@@ -22,16 +22,7 @@ export type ConsumerApp = {
 export async function buildApp(config: AppConfig, log: Logger): Promise<ConsumerApp> {
   const app = Fastify({ logger: false }).withTypeProvider<TypeBoxTypeProvider>();
 
-  app.setErrorHandler((error, _request, reply) => {
-    if (isAppError(error)) {
-      return reply.code(error.statusCode).send({
-        error: error.message,
-        code: error.code,
-      });
-    }
-    log.error({ err: error }, "Unhandled error");
-    return reply.code(500).send({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
-  });
+  await app.register(errorHandlerPlugin, { log });
 
   await app.register(dbPlugin, { connectionString: config.DATABASE_URL });
   await app.register(redisPlugin, { url: config.REDIS_URL });
