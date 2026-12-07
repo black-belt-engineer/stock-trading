@@ -1,5 +1,5 @@
 import { hkdfSync } from "node:crypto";
-import { isAppError } from "@stock-platform/errors";
+import { errorHandlerPlugin } from "@stock-platform/errors";
 import type { Logger } from "@stock-platform/logger";
 import { redisPlugin } from "@stock-platform/redis";
 import cookie from "@fastify/cookie";
@@ -21,16 +21,7 @@ function deriveCookieSecret(sessionKey: string): Buffer {
 export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
 
-  app.setErrorHandler((error: Error, _request, reply) => {
-    if (isAppError(error)) {
-      return reply.code(error.statusCode).send({ error: error.message, code: error.code });
-    }
-    if ("validation" in error && error.validation) {
-      return reply.code(400).send({ error: error.message, code: "VALIDATION_ERROR" });
-    }
-    log.error({ err: error }, "Unhandled error");
-    return reply.code(500).send({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
-  });
+  await app.register(errorHandlerPlugin, { log });
 
   const oidc = await discoverOidc({
     issuerUrl: config.KEYCLOAK_ISSUER_URL,

@@ -1,3 +1,4 @@
+import { errorHandlerPlugin } from "@stock-platform/errors";
 import type { Logger } from "@stock-platform/logger";
 import { redisPlugin } from "@stock-platform/redis";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -10,6 +11,7 @@ import { WelcomeService } from "./services/welcome.service.js";
 
 export async function buildApp(config: AppConfig, log: Logger): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
+  await app.register(errorHandlerPlugin, { log });
   await app.register(redisPlugin, { url: config.REDIS_URL });
   await app.register(healthRoutes);
 
