@@ -1,8 +1,9 @@
 name: stock-trading
 
 # Local development stack.
-# Optional: copy .env.local.example → .env.local for overrides and so app env matches containers.
-# Compose interpolates ${...} from a `.env` file in this directory or `docker compose --env-file ...`.
+# Configuration comes from .env.local, the only env file (scripts/dev.sh creates it): services
+# load it with env_file, and scripts/dev.sh passes it as --env-file so ${...} below is filled
+# from it. Without it the ${...:-default} values apply.
 
 services:
   postgres:
@@ -75,6 +76,11 @@ services:
       - dev-container
       - --smp
       - "1"
+      # Seastar's memory for the broker; without it Redpanda sizes itself from the host's RAM.
+      - --memory
+      - 1G
+    # Room for the 1G above plus the process's own overhead (16 GB laptop, see scripts/dev.sh).
+    mem_limit: 1536m
     networks:
       - stock-net
 
@@ -84,6 +90,9 @@ services:
     image: quay.io/keycloak/keycloak:26.8.1
     container_name: stock-keycloak
     restart: unless-stopped
+    # Keycloak's JVM takes 70% of the container's memory as its maximum heap. Without a limit
+    # that is 70% of the host's RAM (about 11 GB here), which helped freeze the laptop.
+    mem_limit: 1536m
     command:
       - start-dev
       - --import-realm

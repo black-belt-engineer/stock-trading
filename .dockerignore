@@ -7,4 +7,3 @@ dist
 .git
 .env
 .env.*
-!.env.local.example
