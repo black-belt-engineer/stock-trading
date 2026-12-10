@@ -163,6 +163,8 @@ export function LiveFeed({ feed, symbols, openSymbol, open, onClose }: Props): J
         <p className="py-2 text-secondary">{target === null ? "Waiting for trades…" : `No trades for ${target} yet`}</p>
       ) : (
         // Focusable so the list can be scrolled from the keyboard; focus in it pauses the feed.
+        // `relative` makes the list the containing block of each row's `sr-only` label: without
+        // it those absolutely positioned labels escape the scroll area and stretch the page.
         <ol
           tabIndex={0}
           aria-label={target === null ? "Recent trades" : `Recent trades for ${target}`}
@@ -170,7 +172,7 @@ export function LiveFeed({ feed, symbols, openSymbol, open, onClose }: Props): J
           onPointerLeave={() => setPointerInList(false)}
           onFocus={() => setFocusInList(true)}
           onBlur={onListBlur}
-          className={`-mx-1 min-h-0 flex-1 overflow-y-auto rounded-md px-1 ${focusRing} focus-visible:outline-offset-0`}
+          className={`relative -mx-1 min-h-0 flex-1 overflow-y-auto rounded-md px-1 ${focusRing} focus-visible:outline-offset-0`}
         >
           {rows.map((item) => (
             <FeedRow key={item.id} item={item} />

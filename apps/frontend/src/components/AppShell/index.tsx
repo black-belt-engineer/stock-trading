@@ -27,6 +27,11 @@ import { AlertToasts } from "../../alerts/AlertToasts";
  * is open" on medium ones; wide screens ignore it. The shell is exactly one
  * viewport tall and each region scrolls on its own, so the sidebar and the
  * connection status stay in view.
+ *
+ * The shell and every scrolling region are `relative`. An absolutely positioned
+ * descendant (each `sr-only` label is one) is placed against its nearest positioned
+ * ancestor and is clipped only by an overflow on or inside that ancestor. Without one
+ * it is placed against the page, so a label deep in a long list makes the window scroll.
  */
 export function AppShell(): JSX.Element {
   const [feedOpen, setFeedOpen] = useState(false);
@@ -51,14 +56,14 @@ export function AppShell(): JSX.Element {
       <ShortcutsProvider onNavigate={showMain}>
         <div
           className={
-            "grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-base " +
+            "relative grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-base " +
             "md:grid-cols-[64px_minmax(0,1fr)] md:grid-rows-1 xl:grid-cols-[220px_minmax(0,1fr)_300px]"
           }
         >
           <ShellSidebar feedOpen={feedOpen} onToggleFeed={toggleFeed} feedToggleRef={feedToggleRef} />
           <main
             className={
-              "row-start-2 flex min-h-0 flex-col gap-3.5 overflow-y-auto px-4 py-4 md:col-start-2 md:row-start-1 md:px-5 md:py-[18px] " +
+              "relative row-start-2 flex min-h-0 flex-col gap-3.5 overflow-y-auto px-4 py-4 md:col-start-2 md:row-start-1 md:px-5 md:py-[18px] " +
               // On narrow screens the feed tab replaces the page. Hidden, not
               // unmounted, so the page keeps its state while the feed is shown.
               (feedOpen ? "max-md:hidden" : "")
