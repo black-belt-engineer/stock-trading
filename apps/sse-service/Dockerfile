@@ -1,35 +1,43 @@
-# Build from repository root:
-#   docker build -f apps/sse-service/Dockerfile .
+# Build from the repository root:
+#   docker build -f apps/sse-service/Dockerfile -t stock-sse-service .
+#
+# Configuration comes only from environment variables at run time; the image holds no secrets.
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 RUN npm install -g pnpm@9.15.9
 
-COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
-COPY tsconfig.base.json ./
-COPY packages/types ./packages/types
-COPY packages/symbols ./packages/symbols
-COPY packages/db ./packages/db
-COPY packages/logger ./packages/logger
-COPY packages/env ./packages/env
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml turbo.json tsconfig.base.json ./
+# Only the workspace packages the SSE service depends on (directly or through another package).
 COPY packages/auth-guard ./packages/auth-guard
+COPY packages/db ./packages/db
+COPY packages/env ./packages/env
+COPY packages/errors ./packages/errors
+COPY packages/logger ./packages/logger
+COPY packages/market-store ./packages/market-store
+COPY packages/redis ./packages/redis
+COPY packages/schemas ./packages/schemas
+COPY packages/symbols ./packages/symbols
+COPY packages/types ./packages/types
 COPY apps/sse-service ./apps/sse-service
-COPY turbo.json ./
 
 RUN pnpm install --frozen-lockfile
-RUN pnpm exec turbo run build --filter=@stock-platform/types --filter=@stock-platform/symbols --filter=@stock-platform/db --filter=@stock-platform/logger --filter=@stock-platform/env --filter=@stock-platform/auth-guard --filter=@stock-platform/sse-service
+# `...` builds the app and every workspace package it depends on.
+RUN pnpm exec turbo run build --filter=@stock-platform/sse-service...
 RUN pnpm --filter @stock-platform/sse-service deploy --prod /out
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
 RUN addgroup -g 1001 -S nodejs \
   && adduser -S -u 1001 -G nodejs nodejs
 
-COPY --from=builder --chown=nodejs:nodejs /out/ ./
+# /out holds dist/ and the production node_modules.
+COPY --from=builder /out/ ./
 
 USER nodejs
 EXPOSE 3003
+# Node is PID 1, so SIGTERM reaches the app's shutdown handler (packages/env).
 CMD ["node", "dist/index.js"]
