@@ -13,7 +13,7 @@ These were confirmed by the project owner and shape every plan:
 | Auth scope | Everything behind login | `/quotes/*` and `/stream` need a token; the dashboard is unreachable when logged out |
 | Personal data | Server-side from the start | Watchlist, alerts and paper trading need Postgres tables and APIs, and depend on login (A2, A3) |
 | Identity *(2026-11-16)* | Keycloak, with native-looking pages and Google sign-in; tokens kept by a backend-for-frontend | The hand-written auth from phases 09–11 is replaced (K1–K6, Q10–Q13) |
-| Deployment *(2026-12-17)* | GCP, with Terraform for the infrastructure and a self-managed Kubernetes cluster installed with Kubespray; chosen for learning DevOps | A deployment plan (I1–I9) |
+| Deployment *(2026-12-17)* | GCP, with Terraform for the infrastructure and a self-managed Kubernetes cluster installed with Kubespray; chosen for learning DevOps | A deployment plan (I1–I9), with images on Docker Hub; a second stage later moves to Artifact Registry and adds monitoring and Argo CD |
 
 ## Scoring
 
@@ -140,4 +140,4 @@ Work these decisions add that is not a feature of its own:
 | [06-personal.md](06-personal.md) | P1–P3: watchlist, alerts, paper trading |
 | [07-streaming.md](07-streaming.md) | S1–S3: stream resilience and data housekeeping |
 | [08-identity.md](08-identity.md) | K1–K6: Keycloak, Keycloakify theme, Google sign-in, BFF, switch-over, account events |
-| [09-deployment.md](09-deployment.md) | I1–I9: images, Terraform, CI, Kubespray cluster, data services, Keycloak, the Gateway (Q9) |
+| [09-deployment.md](09-deployment.md) | I1–I9: images on Docker Hub, Terraform, CI, Kubespray cluster, data services, Keycloak, the Gateway (Q9); the second stage, not yet planned in detail |

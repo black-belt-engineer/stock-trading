@@ -217,7 +217,7 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - **Ask the owner:** the region, the project id and whether a domain is available, before writing `terraform.tfvars`.
 - The bootstrap (project, billing, state bucket) is done by the owner by hand; write the steps in `infra/terraform/README.md` and wait for them.
 - The billing budget is the first resource applied.
-- `ci.yml` can land before the GCP part; `images.yml` needs the pool and service account.
+- Images go to Docker Hub. **Ask the owner** for the Docker Hub username, whether the repositories are public or private, and to add `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token, not the password) as GitHub repository secrets. `ci.yml` and `images.yml` need no GCP access.
 
 ### 22 · Network, VMs and Kubespray (I4, I5)
 - Kubespray runs from the laptop over IAP. Pin the Kubespray release; check which Kubernetes versions it supports.

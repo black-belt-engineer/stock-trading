@@ -15,7 +15,7 @@ Proposed in this plan, confirm in the phase that needs it:
 - **TimescaleDB, Redis and Redpanda run inside the cluster** (I7). Cloud SQL is not an option for the database as far as is known: check its supported-extension list, but TimescaleDB has not been on it. In-cluster is also the part worth learning (StatefulSets, volumes, backups).
 - **Secrets** come from GCP Secret Manager through External Secrets Operator (I7, I9). Alternative: SOPS-encrypted files in git.
 - **Ingress** through the Gateway API (I6, I9), not ingress-nginx, which has been retired upstream. The controller (Envoy Gateway, Traefik, …) is picked in I6.
-- **CI** authenticates to GCP with Workload Identity Federation, never a JSON key (I2, I3).
+- **Images go to Docker Hub** for now (owner, 2026-12-17), one repository per service. CI logs in with a Docker Hub access token kept as a GitHub secret (I3). Moving to Artifact Registry is part of the second stage (end of this file).
 - **Images** are tagged with the git commit SHA; manifests always name an exact SHA (I3).
 - **Manifests** are Kustomize: one base, one overlay per cluster (I9).
 
@@ -38,8 +38,8 @@ Proposed in this plan, confirm in the phase that needs it:
        │                                                                                            │
        │  namespaces: apps · data (timescaledb, redis, redpanda) · identity (keycloak) · platform    │
        └────────────────────────────────────────────────────────────────────────────────────────────┘
-       Artifact Registry (images) · Secret Manager · GCS (Terraform state, backups)
-       GitHub Actions ──Workload Identity Federation──> Artifact Registry
+       Secret Manager · GCS (Terraform state, backups)
+       GitHub Actions ──access token──> Docker Hub (images) <── nodes pull through Cloud NAT
 ```
 
 Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step needs the one before it, except I1, which needs nothing in GCP and can start at once.
@@ -73,7 +73,7 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 **Future issues.**
 
 - Image size and build time grow with every package; a later step can build only the apps a commit changed (`turbo --filter=...[HEAD^]`).
-- Scan images for known vulnerabilities (Artifact Registry can do this; check the cost).
+- Scan images for known vulnerabilities (Docker Scout, Trivy in CI, or Artifact Registry in the second stage).
 
 **Done when.** Each of the eight images builds, one at a time, and starts: the Node services answer `/health/live`, the frontend serves `index.html` for `/chart/AAPL`, and Keycloak starts with `start --optimized` and both providers listed in its startup log.
 
@@ -89,19 +89,17 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 2. Layout:
    ```
    infra/terraform/
-     modules/            network, cluster-vms, registry, ci-identity, …
+     modules/            network, cluster-vms, …
      envs/dev/           main.tf, backend.tf (GCS), variables.tf, terraform.tfvars
    ```
-3. In `envs/dev`: enable the APIs the later steps need (Compute, Artifact Registry, Secret Manager, IAM Credentials, …); a billing budget with alert thresholds (for example 50%, 90%, 100%); an Artifact Registry Docker repository `stock-platform` in the chosen region.
-4. CI identity: a Workload Identity Pool and an OIDC provider for GitHub (issuer `https://token.actions.githubusercontent.com`) with an **attribute condition** that admits only this repository; a service account `github-ci` with `roles/artifactregistry.writer` on the repository only, and `roles/iam.workloadIdentityUser` granted to the pool's principal for this repository.
-5. Pin the Terraform version and the provider versions; commit `.terraform.lock.hcl`. Add `*.tfstate*`, `.terraform/` and `*.tfvars` with secrets to `.gitignore`.
+3. In `envs/dev`: enable the APIs the later steps need (Compute, Secret Manager, …); a billing budget with alert thresholds (for example 50%, 90%, 100%).
+4. Pin the Terraform version and the provider versions; commit `.terraform.lock.hcl`. Add `*.tfstate*`, `.terraform/` and `*.tfvars` with secrets to `.gitignore`.
 
 **Ask the owner:** the GCP region (latency to the owner and price differ), the project id, and whether a domain is available (needed in I9 for TLS and for Google sign-in's redirect URI).
 
 **Edge cases.**
 
 - Terraform state can contain secrets. The state bucket is private, and secret **values** are never generated or stored by Terraform: Terraform creates the Secret Manager entries, the values are added with `gcloud` (I7).
-- Without the attribute condition, any GitHub repository could use the pool. Test that it refuses a run from a fork.
 - A budget alerts; it does not stop spending.
 
 **Future issues.**
@@ -109,7 +107,7 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 - A second environment (`envs/prod`) reuses the modules with its own state.
 - Terraform runs from the laptop at first. Running `terraform plan` in CI on pull requests is a later improvement.
 
-**Done when.** `terraform plan` on a clean checkout shows no changes, the registry exists, and a test workflow in GitHub can authenticate through the pool and list the repository, while the same workflow from a fork cannot.
+**Done when.** `terraform plan` on a clean checkout shows no changes, the state is in the GCS bucket, and the budget exists with its alert thresholds.
 
 ---
 
@@ -121,17 +119,18 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 
 1. `.github/workflows/ci.yml`, on `pull_request`: install with pnpm (cached), `pnpm lint`, `pnpm build`, unit tests. No GCP access. Contract tests need Postgres/Redis: run them with service containers, or leave them out of CI at first and say so.
 2. `.github/workflows/images.yml`, on push to `master`:
-   - `permissions: id-token: write, contents: read`
+   - `permissions: contents: read`
    - a matrix over the services (`ingestor`, `consumer`, `sse-service`, `bff`, `portfolio`, `mailer`, `frontend`)
-   - `google-github-actions/auth` with the pool and `github-ci` from I2, `token_format: access_token`
-   - `docker/login-action` to `<region>-docker.pkg.dev` with user `oauth2accesstoken`
-   - `docker/build-push-action` with `context: .` and `file: apps/<service>/Dockerfile`, tags `<sha>` and `latest`, GitHub Actions layer cache per service
+   - `docker/login-action` with the Docker Hub username and an **access token** (not the account password) from the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. Give the token only read and write scope.
+   - `docker/build-push-action` with `context: .` and `file: apps/<service>/Dockerfile`, tags `<user>/stock-<service>:<sha>` and `:latest`, GitHub Actions layer cache per service
 3. A separate job for Keycloak: set up Java and Maven, build both JARs, then build and push `infra/keycloak/Dockerfile`.
 4. Pin each action to a version (check the current major version of each), or to a commit SHA.
 
 **Edge cases.**
 
-- Pull requests never get GCP credentials: `images.yml` runs only on `master`.
+- Pull requests never get the Docker Hub token: `images.yml` runs only on `master`, and GitHub does not pass secrets to workflows from forks.
+- The token does not expire by itself. If it leaks, revoke it in Docker Hub and make a new one; write that in a runbook.
+- Public or private repositories: the GitHub repository is public and the images hold no secrets, so public images give nothing away and need no login to pull. Docker Hub's free plan limits private repositories. **Ask the owner** in phase 21.
 - `latest` is for people, not manifests. Manifests use the SHA, so a rollback is going back to an older SHA.
 - A matrix job that fails must fail the workflow (`fail-fast: false` keeps the other images building, but the run is still red).
 
@@ -140,7 +139,7 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 - Build only changed services.
 - Sign images and attach a software bill of materials.
 
-**Done when.** A pull request runs `ci.yml` without GCP access, and a merge to `master` puts all eight images, tagged with the commit SHA, into Artifact Registry.
+**Done when.** A pull request runs `ci.yml` without the Docker Hub token, and a merge to `master` puts all eight images, tagged with the commit SHA, on Docker Hub.
 
 ---
 
@@ -156,7 +155,7 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
    - the Kubernetes API (6443) only from IAP
    - all traffic between nodes, including what the CNI needs: IP protocol 4 for Calico IP-in-IP, or UDP 4789 for VXLAN (match Kubespray's CNI settings in I5)
    - 80/443 to the workers only from the load balancer's ranges and health checks
-3. VMs module: 1 control plane and 2 workers, Ubuntu LTS, `e2-standard-2` (2 vCPU, 8 GB), no public IP, network tags `control-plane` / `worker`, `can_ip_forward = true` (as in Kubespray's own GCP guide), a node service account with only the roles the nodes need (pull from Artifact Registry, write logs and metrics, and what the disk driver in I6 needs).
+3. VMs module: 1 control plane and 2 workers, Ubuntu LTS, `e2-standard-2` (2 vCPU, 8 GB), no public IP, network tags `control-plane` / `worker`, `can_ip_forward = true` (as in Kubespray's own GCP guide), a node service account with only the roles the nodes need (write logs and metrics, and what the disk driver in I6 needs). Nodes pull images from Docker Hub through Cloud NAT.
 4. A static external IP and an external load balancer for 80/443, pointing at the workers on the Gateway's fixed NodePorts (I6).
 5. Terraform outputs: node names and internal IPs, which I5 turns into the Ansible inventory.
 
@@ -280,7 +279,7 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 
 **Plan.**
 
-1. `infra/k8s/base/<service>/`: a Deployment, a Service and a ConfigMap per service; `infra/k8s/overlays/kubespray/` sets image tags (SHAs), replica counts and environment values. Use `configMapGenerator`, so a changed value changes the ConfigMap's name and restarts the Pods (environment variables are only read at start).
+1. `infra/k8s/base/<service>/`: a Deployment, a Service and a ConfigMap per service; `infra/k8s/overlays/kubespray/` sets image tags (`docker.io/<user>/stock-<service>:<sha>`), replica counts and environment values. Use `configMapGenerator`, so a changed value changes the ConfigMap's name and restarts the Pods (environment variables are only read at start).
 2. Every container: `envFrom` its ConfigMap and its Secret (from External Secrets); readiness probe `/health/ready`, liveness probe `/health/live`; CPU and memory requests and limits; non-root, read-only root filesystem where the app allows it.
 3. Replicas, from how each service behaves:
    - **ingestor: exactly 1.** It generates the simulated prices; two would publish every tick twice. Deployment strategy `Recreate`.
@@ -309,4 +308,21 @@ Order: I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9. Each step nee
 
 **Done when.** At `https://<domain>`, a new account can register, log in, see live prices, open a chart, add to the watchlist, place a paper trade and log out; a deep link to `/chart/AAPL` loads; deleting any app Pod recovers without user action; the session cookie is `__Host-session` with `Secure`.
 
-**Left out on purpose.** Deploys are `kubectl apply -k` from the laptop. GitOps (Argo CD), a monitoring stack (Prometheus, Grafana, Loki) and a GKE comparison were considered and dropped by the owner (2026-12-17) as more than this project needs.
+**Edge case, image pulls.** Docker Hub limits pulls per hour, anonymous pulls the most, and every node reaches it through the same Cloud NAT IP, so they share one limit. Check Docker Hub's current limits. If a rollout hits it (`ErrImagePull` mentioning rate limits), add an `imagePullSecret` with a read-only Docker Hub token: authenticated pulls get a higher limit. Private repositories need that secret anyway.
+
+**Not in this stage.** Deploys are `kubectl apply -k` from the laptop, and there is no monitoring beyond `kubectl logs`. A GKE comparison was dropped by the owner (2026-12-17).
+
+---
+
+## Second stage (later, not yet planned in detail)
+
+Decided by the owner (2026-12-17): once I1–I9 run, a second stage adds the following. Each gets its own plan, edge cases and "Done when" before it becomes a phase; none is in `PHASES.md` yet.
+
+- **Artifact Registry instead of Docker Hub.** Terraform creates a Docker repository in the cluster's region with a cleanup policy (for example, keep the 10 newest versions per image), and a Workload Identity Pool for GitHub with an attribute condition that admits only this repository. CI logs in without a stored token (`google-github-actions/auth`, then `docker/login-action` with `oauth2accesstoken`); the node service account gets `roles/artifactregistry.reader`, so nodes pull with no `imagePullSecret`. Image names in the overlay change; delete the Docker Hub token afterwards.
+- **Metrics:** Prometheus and Grafana (kube-prometheus-stack), dashboards for nodes, Pods, Postgres and Redis memory against the 256 MB ceiling (ADR-003 §4), and a few alerts.
+- **Logs:** Loki with a log collector, so every service's logs are searchable in Grafana.
+- **Traces:** Tempo. The services do not emit traces today: they need OpenTelemetry instrumentation (Fastify, kafkajs, pg, ioredis) and trace context carried through Kafka messages to follow one tick from the ingestor to the browser. This is code work in every app, not only infrastructure.
+- **Kafka monitoring:** Redpanda's metrics in Prometheus, consumer-group lag for `stock-prices` and `identity.events`, an alert when lag keeps growing, and optionally Redpanda Console to look at topics and messages.
+- **Argo CD:** GitOps from `infra/k8s/overlays/kubespray`, so a merged change reaches the cluster without `kubectl`. Decide then how a new image SHA reaches the overlay (CI opens a pull request, Argo CD Image Updater, or by hand).
+
+The cluster from I4 is sized for the first stage. The monitoring stack needs memory of its own: expect to add a worker.
