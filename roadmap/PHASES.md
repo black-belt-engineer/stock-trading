@@ -27,6 +27,12 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 17 | Migration runner, P3 | 06-personal.md | 06, 15 | done |
 | 18 | S1, S2 | 07-streaming.md | 12 | done |
 | 19 | S3 steps 2–6, M4 step 3 | 07-streaming.md, 03-market-data.md | 08 | done |
+| 20 | I1 | 09-deployment.md | 19 | todo |
+| 21 | I2, I3 | 09-deployment.md | 20 | todo |
+| 22 | I4, I5 | 09-deployment.md | 21 | todo |
+| 23 | I6 | 09-deployment.md | 22 | todo |
+| 24 | I7 | 09-deployment.md | 23 | todo |
+| 25 | I8, I9 | 09-deployment.md | 24 | todo |
 
 ## Phase briefs
 
@@ -193,6 +199,43 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - **Open decision from phase 01, ask the owner:** no Kafka topic retention is set, so the broker default applies (7 days for Redpanda, to be confirmed against its docs). That is longer than the 24-hour idempotency marker, so a replay older than a day would double-apply ticks to Redis. Propose an explicit topic retention under 24 hours.
 - Includes the retention ADR (step 6).
 - From phase 08, for the continuous aggregates: candles are read by `CandleRepository.aggregate` (`apps/sse-service/src/repositories/candle.repository.ts`). Fixed widths use `time_bucket(width, time, TIMESTAMPTZ 'epoch')`; `1d` groups by explicit session starts from `packages/symbols` with `width_bucket`, which a continuous aggregate cannot express. So build only the `1m` aggregate (and maybe `1h`), and roll `1d` up from it with the same session-start array. The aggregate must also store `max(time)` per bucket: the response's `lastTradeAt` is what stops the browser counting a streamed trade twice. The open bucket is not materialised yet, so keep real-time aggregation on (`materialized_only = false`) or read the open bucket from raw ticks.
+
+### Deployment phases (20–25): common rules
+- The owner is learning DevOps with these phases. Explain each choice in the pull request: what it does, why, and what the common alternative is.
+- **Ask the owner before every `terraform apply`, Kubespray run or Helm install that creates billable GCP resources**, and at the end of each phase from 22 on, whether to leave the environment running or destroy it.
+- These phases do not use `pnpm dev:all` for their "Done when". The check runs against GCP and the cluster; record the commands and their output in the pull request.
+- Never put a secret, a kubeconfig or Terraform state in git. Secret values go into Secret Manager with `gcloud`, not Terraform.
+- Check current docs (Terraform providers, Kubespray, Helm charts, Keycloak options) before writing configuration; pin every version.
+- Laptop load: image builds run in GitHub Actions. A local `docker build` runs one image at a time with `nice -n 19 ionice -c3`, after `free -m` shows at least 3000 MB available. No local Kubernetes cluster.
+
+### 20 · Production images (I1)
+- Needs no GCP account: images are built and started locally, one at a time.
+- Move the three existing Dockerfiles to Node 22 first (the root `package.json` requires `>=22`), then copy their pattern.
+- The Keycloak image needs both provider JARs built first (`pnpm build-keycloak-theme`, Maven for `infra/keycloak/event-listener`).
+
+### 21 · Terraform foundation and CI (I2, I3)
+- **Ask the owner:** the region, the project id and whether a domain is available, before writing `terraform.tfvars`.
+- The bootstrap (project, billing, state bucket) is done by the owner by hand; write the steps in `infra/terraform/README.md` and wait for them.
+- The billing budget is the first resource applied.
+- `ci.yml` can land before the GCP part; `images.yml` needs the pool and service account.
+
+### 22 · Network, VMs and Kubespray (I4, I5)
+- Kubespray runs from the laptop over IAP. Pin the Kubespray release; check which Kubernetes versions it supports.
+- Match the firewall to the CNI's encapsulation (IP-in-IP or VXLAN), or Pods on different nodes cannot reach each other.
+
+### 23 · Cluster add-ons (I6)
+- **Ask the owner:** which Gateway API controller.
+- DNS for the domain must point at the static IP from phase 22 before cert-manager can issue a certificate.
+
+### 24 · Data services (I7)
+- **Ask the owner:** the Postgres setup (operator or plain StatefulSet), after checking whether a TimescaleDB image works with the operator.
+- Redis needs `noeviction` with 256 MB and AOF persistence; Redpanda's topics need ADR-003's settings applied by a Job.
+- A tested restore is part of "Done when", not a later step.
+
+### 25 · Keycloak and the apps (I8, I9)
+- The realm JSON must serve both development and the cluster: make its URLs come from environment variables, and check `scripts/dev.sh` still works after the change (`pnpm dev:all`, log in once).
+- This phase builds Q9's reverse proxy. Test SSE through the Gateway: a stream must stay open, and close when its bff Pod is deleted.
+- The ingestor runs exactly one replica.
 
 ## Notes between phases
 

@@ -13,6 +13,7 @@ These were confirmed by the project owner and shape every plan:
 | Auth scope | Everything behind login | `/quotes/*` and `/stream` need a token; the dashboard is unreachable when logged out |
 | Personal data | Server-side from the start | Watchlist, alerts and paper trading need Postgres tables and APIs, and depend on login (A2, A3) |
 | Identity *(2026-11-16)* | Keycloak, with native-looking pages and Google sign-in; tokens kept by a backend-for-frontend | The hand-written auth from phases 09–11 is replaced (K1–K6, Q10–Q13) |
+| Deployment *(2026-12-17)* | GCP, with Terraform for the infrastructure and a self-managed Kubernetes cluster installed with Kubespray; chosen for learning DevOps | A deployment plan (I1–I9) |
 
 ## Scoring
 
@@ -122,7 +123,7 @@ Confirmed by the project owner on 2026-11-13: the recommended approach for every
 Work these decisions add that is not a feature of its own:
 
 - **Q6:** the specific router library is still to be picked when U5 starts.
-- **Q9:** the reverse proxy does not exist yet. It is only needed for a production deployment; local development uses the Vite proxy. The `httpOnly` cookie from Q2 depends on it in production.
+- **Q9:** the reverse proxy does not exist yet. It is only needed for a production deployment; local development uses the Vite proxy. The `httpOnly` cookie from Q2 depends on it in production. It is built as the cluster's Gateway in I9 (`09-deployment.md`).
 - **Q7:** alerts only fire while a tab is open. The UI must say so (see P2).
 
 ## Files
@@ -139,3 +140,4 @@ Work these decisions add that is not a feature of its own:
 | [06-personal.md](06-personal.md) | P1–P3: watchlist, alerts, paper trading |
 | [07-streaming.md](07-streaming.md) | S1–S3: stream resilience and data housekeeping |
 | [08-identity.md](08-identity.md) | K1–K6: Keycloak, Keycloakify theme, Google sign-in, BFF, switch-over, account events |
+| [09-deployment.md](09-deployment.md) | I1–I9: images, Terraform, CI, Kubespray cluster, data services, Keycloak, the Gateway (Q9) |
