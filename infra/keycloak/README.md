@@ -98,3 +98,19 @@ A Maven module (Java 21, `kafka-clients` shaded and relocated into the JAR). `sc
 - The producer is created at the first event, so a broker that is down when Keycloak starts does not stop Keycloak.
 - Broker and topic: `--spi-events-listener--stock-kafka--bootstrap-servers=kafka:29092` and `--…--topic=identity.events` in compose. `kafka:29092` is Redpanda's listener for containers; `localhost:9092` is for apps on the host.
 - `mvn -f infra/keycloak/event-listener/pom.xml package` builds and runs its unit tests.
+
+## Production image (`Dockerfile`)
+
+Compose runs the stock image in `start-dev` with the JARs mounted. The cluster (roadmap `09-deployment.md`, I1 and I8) runs an image with both JARs inside, built ahead for `start --optimized`. Build the JARs first, then the image, from the repository root:
+
+```sh
+pnpm build-keycloak-theme
+mvn -B -f infra/keycloak/event-listener/pom.xml package
+docker build -f infra/keycloak/Dockerfile -t stock-keycloak .
+```
+
+The image copies the JARs from where their builds write them (`apps/keycloak-theme/dist_keycloak/`, `event-listener/target/`), not from `providers/`. The root `.dockerignore` keeps every Maven `target/` out of the build context except that one JAR.
+
+- **Build-time options**, fixed in the image: `KC_DB=postgres`, `KC_HEALTH_ENABLED=true` and the providers. Changing any of them means building again. Metrics stay off until the monitoring stage (owner decision, 2026-12-17).
+- **Run-time options**, given when the container starts (I8): `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`, the proxy settings, and the listener's `--spi-events-listener--stock-kafka--…` flags.
+- The realm file is not in the image; I8 decides how the cluster imports it.
