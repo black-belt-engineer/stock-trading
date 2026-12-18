@@ -27,7 +27,7 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 17 | Migration runner, P3 | 06-personal.md | 06, 15 | done |
 | 18 | S1, S2 | 07-streaming.md | 12 | done |
 | 19 | S3 steps 2–6, M4 step 3 | 07-streaming.md, 03-market-data.md | 08 | done |
-| 20 | I1 | 09-deployment.md | 19 | todo |
+| 20 | I1 | 09-deployment.md | 19 | done |
 | 21 | I2, I3 | 09-deployment.md | 20 | todo |
 | 22 | I4, I5 | 09-deployment.md | 21 | todo |
 | 23 | I6 | 09-deployment.md | 22 | todo |
@@ -217,6 +217,7 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - **Ask the owner:** the region, the project id and whether a domain is available, before writing `terraform.tfvars`.
 - The bootstrap (project, billing, state bucket) is done by the owner by hand; write the steps in `infra/terraform/README.md` and wait for them.
 - The billing budget is the first resource applied.
+- Every image builds from the repository root (`docker build -f <path>/Dockerfile .`). The Keycloak job runs `pnpm build-keycloak-theme`, then `mvn -B -f infra/keycloak/event-listener/pom.xml package`, then builds `infra/keycloak/Dockerfile`, which copies both JARs from those build outputs (phase 20 notes).
 - Images go to Docker Hub. **Ask the owner** for the Docker Hub username, whether the repositories are public or private, and to add `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token, not the password) as GitHub repository secrets. `ci.yml` and `images.yml` need no GCP access.
 
 ### 22 · Network, VMs and Kubespray (I4, I5)
@@ -947,3 +948,49 @@ Each session appends here when it finishes: what the next phases need to know th
   - Two consumer instances starting at once could race on `CREATE MATERIALIZED VIEW IF NOT EXISTS`. The loser logs a warning and skips the policies; the winner adds them. The same race existed for the table before.
   - This was the last phase in the table.
 - Defects outside the scope, not fixed: the compose Redis has no volume (any recreation logs everyone out); still open from earlier notes: the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, Dockerfiles missing workspace dependencies, `tsconfig.app.tsbuildinfo` tracked in git (left out of the commits again).
+
+### After phase 20 (2026-12-17)
+- Decided by the owner during the session: the frontend is served by **nginx**, from `nginxinc/nginx-unprivileged:1.30-alpine` (non-root uid 101, port 8080), not Caddy. Keycloak's **metrics stay off** (build-time `KC_METRICS_ENABLED`): the second stage turns them on and rebuilds the image.
+- What exists now: a Dockerfile for all eight images. Six Node services (`apps/{ingestor,consumer,sse-service,bff,portfolio,mailer}/Dockerfile`), the frontend (`apps/frontend/Dockerfile` with `apps/frontend/nginx.conf`) and Keycloak (`infra/keycloak/Dockerfile`). Every one builds from the repository root: `docker build -f <path>/Dockerfile .`. Ports: ingestor 3001, consumer 3002, sse-service 3003, bff 3005, portfolio 3006, mailer 3007, frontend 8080, Keycloak 8080 (management and health on 9000).
+- Choices made here:
+  - The Node images follow the old pattern with these changes:
+    - `node:22-alpine` in both stages, and pnpm 9.15.9 as in `packageManager`.
+    - Each image copies every workspace package its app imports, directly or through another package. Checked against the `import`s in `src/`. This closes the "Dockerfiles missing workspace dependencies" defect from the phase 05 notes.
+    - Turbo builds with `--filter=@stock-platform/<app>...`, which means the app and its dependencies, so the list cannot drift from `package.json`.
+  - **Departure from the old pattern:** the runner's files are owned by root, not by the `nodejs` user (`--chown` was dropped). The process runs as `nodejs` and can read its code but not change it, which suits the read-only root filesystem I9 asks for.
+  - `pnpm deploy` copies the **whole app folder**, because the apps have no `files` field in `package.json`. So `migrations/` sits next to `dist/` without an extra `COPY`. The migration runner found the files in both images and applied them on an empty database. The image also carries `src/`, the `Dockerfile` and `.turbo/`, which is harmless. A `files` field (`dist`, `migrations`, `scripts`) would trim them; not done.
+  - Keycloak:
+    - The image copies the two JARs from where their builds write them: `apps/keycloak-theme/dist_keycloak/keycloak-theme.jar` and `infra/keycloak/event-listener/target/stock-kafka-listener.jar`. It does not copy from `infra/keycloak/providers/`, which only `dev.sh` fills.
+    - `.dockerignore` excludes every `**/target` except that one JAR (a `!` exception), so CI (I3) runs `pnpm build-keycloak-theme`, then `mvn -B -f infra/keycloak/event-listener/pom.xml package`, then `docker build -f infra/keycloak/Dockerfile .`.
+    - Build-time options are `KC_DB=postgres` and `KC_HEALTH_ENABLED=true`. `kc.sh build --help-all` for 26.8.1 lists the build-time options: `db`, `features`, `health-enabled`, `metrics-enabled`, `http-relative-path`, `http-management-*`, `transaction-xa-enabled`, `vault`, `tracing-*`, `telemetry-*`, `fips-mode`, `openapi-*` and a few others. None of the hostname, proxy or `--spi-events-listener--stock-kafka--…` flags is on that list, so I8 passes them at run time.
+    - The realm JSON is **not** in the image. I8 decides how the cluster imports it.
+    - `infra/keycloak/README.md` has a "Production image" section.
+  - nginx: `/assets/*` gets `Cache-Control: public, max-age=31536000, immutable`, and a missing asset is a real 404, never `index.html`. Every other path falls back to `index.html` with `no-cache`; real files such as `favicon.svg` are served as they are. `server_tokens off`. No gzip; the Gateway or a later step can add compression.
+  - `.dockerignore` also keeps out `**/.env*`, `*.tsbuildinfo`, `.idea`, `.claude`, `infra/keycloak/providers` and Terraform's `.terraform`/`*.tfstate*`.
+- Verified locally, one build at a time with `nice -n 19 ionice -c3`:
+  - All eight images build. Sizes: Node services 179–182 MB, frontend 61 MB, Keycloak 676 MB.
+  - Each Node image was run with `--network host --env-file .env.local`, so configuration came only from the environment at run time, against the compose Postgres, Redis, Redpanda and Keycloak. Every one answered `/health/live` 200 and `/health/ready` 200 (consumer `db`+`redis`; SSE `redis`+`streamReader`; portfolio `db`+`redis`; mailer and bff `redis`; ingestor no checks).
+  - The consumer and portfolio applied their migrations from `migrations/` at start. `docker stop` gave exit code 0 for every Node service in 0.1–5 s, so SIGTERM reaches Node as PID 1 and the shutdown handlers ran ("Shutting down …" in each log).
+  - Inside the images: user `nodejs` (1001), Node 22.24.0, no `.env*` file anywhere.
+  - Frontend with curl:
+    - `/`, `/chart/AAPL`, `/history/AAPL?range=1h` and `/settings` give `index.html` (200, `no-cache`).
+    - A hashed JS file gets the one-year immutable header; `/assets/missing-abc123.js` gives 404.
+    - nginx runs as uid 101.
+  - Keycloak:
+    - `start --optimized` against a scratch database (dropped afterwards) started in 4.3 s on the `prod` profile with no rebuild message.
+    - The startup log has the listener's own line ("stock-kafka listener: user deletions and registrations go to identity.events on kafka:29092").
+    - **Departure from the "Done when":** Keycloak does not log theme JARs at startup, so the theme cannot be "listed in its startup log". The admin API's `/admin/serverinfo` was used instead. It lists the login theme `stock-platform` and the event listener `stock-kafka`.
+    - The process is the `keycloak` user (uid 1000). `docker stop` gives exit code 143, the JVM's normal exit after SIGTERM.
+  - `pnpm build` passes.
+- Not verified:
+  - Keycloak's `/health/ready` on port 9000 answered, but only the last line of the response was captured.
+  - No image was run in a browser or end to end; that is I9's "Done when".
+  - Only `linux/amd64` was built.
+- Left open:
+  - The ingestor's `/health/ready` has no checks, so it reports ready without Kafka or Redis. Worth a look before I9 uses it as the readiness probe.
+  - The frontend build warns that the main JS chunk is over 500 kB (Vite's `chunkSizeWarningLimit`). It was like this before; code splitting by route would fix it.
+  - The images are tagged `stock-*:phase20` on this laptop (about 1.7 GB). Remove them with `docker image rm $(docker image ls -q 'stock-*:phase20')`.
+- Environment notes for the next session:
+  - Docker Hub's layer download stalled twice on this network (2 MB of 56 MB in 10 minutes) while other downloads ran at about 1 MB/s. A plain `docker pull` of the same image then finished at once. CI builds on GitHub's runners are not affected.
+  - The compose Postgres volume `stock-postgres-data` did not exist at the start of this session. `docker compose up` created it empty, and the `keycloak` database was created by hand, the way `dev.sh` does it. The compose containers were left **stopped**. The next `pnpm dev:all` sets up the rest (realm, topics).
+- Defects noticed outside the scope, not fixed: still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git (left out of the commits again), the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down.

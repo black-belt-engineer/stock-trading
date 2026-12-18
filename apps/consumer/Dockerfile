@@ -1,34 +1,44 @@
-# Build from repository root:
-#   docker build -f apps/consumer/Dockerfile .
+# Build from the repository root:
+#   docker build -f apps/consumer/Dockerfile -t stock-consumer .
+#
+# Configuration comes only from environment variables at run time; the image holds no secrets.
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 RUN npm install -g pnpm@9.15.9
 
-COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
-COPY tsconfig.base.json ./
-COPY packages/types ./packages/types
-COPY packages/symbols ./packages/symbols
-COPY packages/logger ./packages/logger
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml turbo.json tsconfig.base.json ./
+# Only the workspace packages the consumer depends on (directly or through another package).
+COPY packages/db ./packages/db
 COPY packages/env ./packages/env
+COPY packages/errors ./packages/errors
 COPY packages/kafka ./packages/kafka
+COPY packages/logger ./packages/logger
+COPY packages/market-store ./packages/market-store
+COPY packages/redis ./packages/redis
+COPY packages/schemas ./packages/schemas
+COPY packages/symbols ./packages/symbols
+COPY packages/types ./packages/types
 COPY apps/consumer ./apps/consumer
-COPY turbo.json ./
 
 RUN pnpm install --frozen-lockfile
-RUN pnpm exec turbo run build --filter=@stock-platform/types --filter=@stock-platform/symbols --filter=@stock-platform/logger --filter=@stock-platform/env --filter=@stock-platform/kafka --filter=@stock-platform/consumer
+# `...` builds the app and every workspace package it depends on.
+RUN pnpm exec turbo run build --filter=@stock-platform/consumer...
 RUN pnpm --filter @stock-platform/consumer deploy --prod /out
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
 RUN addgroup -g 1001 -S nodejs \
   && adduser -S -u 1001 -G nodejs nodejs
 
-COPY --from=builder --chown=nodejs:nodejs /out/ ./
+# /out holds dist/, migrations/ (read at start from ../migrations/ next to dist/) and the
+# production node_modules.
+COPY --from=builder /out/ ./
 
 USER nodejs
 EXPOSE 3002
+# Node is PID 1, so SIGTERM reaches the app's shutdown handler (packages/env).
 CMD ["node", "dist/index.js"]
