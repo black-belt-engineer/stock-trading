@@ -1,0 +1,90 @@
+# On every push to master: build all eight images and push them to Docker Hub,
+# tagged with the commit SHA (for manifests) and "latest" (for people).
+name: images
+
+on:
+  push:
+    branches: [master]
+
+# The workflow only reads the code; Docker Hub is reached with the token, not GitHub permissions.
+permissions:
+  contents: read
+
+jobs:
+  # The seven images that build straight from the repository: one matrix job per service.
+  node:
+    runs-on: ubuntu-24.04
+    strategy:
+      # Keep building the other images when one fails; the run is still marked failed.
+      fail-fast: false
+      matrix:
+        service: [ingestor, consumer, sse-service, bff, portfolio, mailer, frontend]
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Docker Hub access token (read and write scope), never the account password.
+      - uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Buildx is needed for the GitHub Actions layer cache.
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      # Builds from the repository root, as every Dockerfile expects. One cache scope per service.
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            mistorbosz/stock-${{ matrix.service }}:${{ github.sha }}
+            mistorbosz/stock-${{ matrix.service }}:latest
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+
+  # Keycloak needs its two provider JARs built before the image (infra/keycloak/Dockerfile).
+  keycloak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # JDK 21 for the event listener (maven.compiler.release 21). Maven itself is
+      # preinstalled on GitHub's Ubuntu runners; Keycloakify also uses it to package the theme.
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: infra/keycloak/event-listener/pom.xml
+
+      # The theme JAR: apps/keycloak-theme/dist_keycloak/keycloak-theme.jar
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build-keycloak-theme
+
+      # The event-listener JAR: infra/keycloak/event-listener/target/stock-kafka-listener.jar
+      - run: mvn -B -f infra/keycloak/event-listener/pom.xml package
+
+      - uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: infra/keycloak/Dockerfile
+          push: true
+          tags: |
+            mistorbosz/stock-keycloak:${{ github.sha }}
+            mistorbosz/stock-keycloak:latest
+          cache-from: type=gha,scope=keycloak
+          cache-to: type=gha,scope=keycloak,mode=max
