@@ -28,7 +28,7 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 18 | S1, S2 | 07-streaming.md | 12 | done |
 | 19 | S3 steps 2–6, M4 step 3 | 07-streaming.md, 03-market-data.md | 08 | done |
 | 20 | I1 | 09-deployment.md | 19 | done |
-| 21 | I2, I3 | 09-deployment.md | 20 | todo |
+| 21 | I2, I3 | 09-deployment.md | 20 | in progress |
 | 22 | I4, I5 | 09-deployment.md | 21 | todo |
 | 23 | I6 | 09-deployment.md | 22 | todo |
 | 24 | I7 | 09-deployment.md | 23 | todo |
