@@ -8,3 +8,10 @@ dist
 
 # Provider JARs copied by scripts/dev.sh for the Keycloak container
 infra/keycloak/providers/
+
+# Terraform: provider downloads, local state and the billing account ID (infra/terraform/README.md)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+infra/terraform/billing.auto.tfvars
