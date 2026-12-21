@@ -15,3 +15,7 @@ infra/keycloak/providers/
 *.tfstate.*
 crash.log
 infra/terraform/billing.auto.tfvars
+
+# Ansible: the Python virtualenv and the admin kubeconfig Kubespray copies back (docs/runbooks/kubespray.md)
+infra/ansible/.venv/
+infra/ansible/inventory/artifacts/

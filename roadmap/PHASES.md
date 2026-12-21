@@ -29,7 +29,7 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 19 | S3 steps 2–6, M4 step 3 | 07-streaming.md, 03-market-data.md | 08 | done |
 | 20 | I1 | 09-deployment.md | 19 | done |
 | 21 | I2, I3 | 09-deployment.md | 20 | done |
-| 22 | I4, I5 | 09-deployment.md | 21 | todo |
+| 22 | I4, I5 | 09-deployment.md | 21 | done |
 | 23 | I6 | 09-deployment.md | 22 | todo |
 | 24 | I7 | 09-deployment.md | 23 | todo |
 | 25 | I8, I9 | 09-deployment.md | 24 | todo |
@@ -227,7 +227,9 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 
 ### 23 · Cluster add-ons (I6)
 - **Ask the owner:** which Gateway API controller.
-- DNS for the domain must point at the static IP from phase 22 before cert-manager can issue a certificate.
+- **Moved here from phase 22 (owner, 2026-12-21):** I4 step 4 and part of step 3. Add to `infra/terraform/` the static external IP, the external load balancer for 80/443 pointing at the workers on the Gateway's fixed NodePorts, a firewall rule for 80/443 to the `worker` tag from the load balancer and health-check ranges only, and the IAM roles the disk (CSI) driver needs on the `k8s-nodes` service account (`vms.tf`). Build them once the Gateway controller and its NodePorts are chosen.
+- DNS for the domain must point at the static IP (now created in this phase) before cert-manager can issue a certificate.
+- From phase 22: the cluster may still be running (`gcloud compute instances list`). If not, rebuild it first: `terraform apply`, then `cluster.yml` with `docs/runbooks/kubespray.md` (about 25 minutes). kubectl goes through an IAP tunnel to `cp-1:6443`; see the runbook's "Reach the API".
 - **There is no domain** (owner, 2026-12-20, CLAUDE.md). The I6 "Done when" (HTTPS at the domain with a valid certificate) cannot be met as written. **Ask the owner** before writing the cert-manager configuration: for example a wildcard-DNS name for the static IP such as `<ip>.sslip.io` with Let's Encrypt, or a self-signed issuer.
 
 ### 24 · Data services (I7)
@@ -1026,3 +1028,31 @@ Each session appends here when it finishes: what the next phases need to know th
   - Terraform runs only from the laptop; `terraform plan` in CI is a later improvement (I2 "Future issues").
   - No domain: phase 23's and 25's briefs now say to ask how TLS and the hostname are done.
 - Defects noticed outside the scope, not fixed: still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks.
+
+### After phase 22 (2026-12-21)
+- Decided by the owner during the session:
+  - **The static IP, the 80/443 load balancer and firewall rule, and the disk-driver IAM roles moved to phase 23** (I4 step 4 and part of step 3). They serve the Gateway and the CSI driver, which are chosen there, and could not be tested here. Phase 23's brief says so.
+  - **Workers on-demand, not Spot.** Spot was chosen first, but `worker-1` was preempted twice within 20 minutes (10:59 and 11:14 UTC), each time in the middle of `cluster.yml`. `vms.tf` now sets `provisioning_model = "STANDARD"` explicitly: leaving the `scheduling` block out made Terraform keep the live Spot setting. A comment shows how to switch back.
+  - **Kubespray as a git submodule** at `v2.32.0` (`infra/ansible/kubespray`), with Ansible from its `requirements.txt` in `infra/ansible/.venv` (gitignored). A fresh clone needs `git submodule update --init infra/ansible/kubespray`; CI's checkout does not fetch it, and nothing in CI needs it.
+  - **Hand-written inventory with node names only** (`infra/ansible/inventory/inventory.ini`), not generated from Terraform outputs as the I5 plan says. Ansible reaches each node over IAP by VM name (`ProxyCommand gcloud compute start-iap-tunnel %h 22 --listen-on-stdin`); Kubespray reads the IPs from the nodes. `terraform output nodes` still lists names and internal IPs.
+  - **The cluster was left running** at the end, because the owner means to start phase 23 right away.
+- Built:
+  - Terraform (`network.tf`, `vms.tf`, `outputs.tf`; `iam.googleapis.com` added to `main.tf`): custom VPC `lab`, subnet `nodes` 10.10.0.0/24, Cloud Router and NAT (`AUTO_ONLY`, errors logged), firewall `allow-iap-ssh` (22 from 35.235.240.0/20 to both tags), `allow-iap-apiserver` (6443 from IAP to `control-plane`), `allow-internal` (all protocols from the subnet). VMs `cp-1`, `worker-1`, `worker-2`: zone `us-central1-a` written in `vms.tf`, `e2-standard-2`, image pinned to `ubuntu-2404-noble-amd64-v20261217`, 30 GB `pd-balanced`, no public IP, `can_ip_forward`, OS Login on. They run as service account `k8s-nodes` with `logging.logWriter` and `monitoring.metricWriter` only.
+  - Kubespray settings (`inventory/group_vars/k8s_cluster.yml`): all are v2.32.0 defaults, written out. Kubernetes 1.36.4 (the newest it ships), containerd, Calico with VXLAN (UDP 4789, inside `allow-internal`), IP-in-IP off, Services 10.233.0.0/18, Pods 10.233.64.0/18, `kubeconfig_localhost: true`. The Calico MTU is left to Calico's auto-detection (GCE's 1460).
+  - SSH as the OS Login user from `gcloud compute os-login describe-profile`, with the key `gcloud compute ssh` creates. The user name is passed with `-u` and not written in the repository, because it is made from the owner's e-mail.
+  - The admin kubeconfig is at `infra/ansible/inventory/artifacts/admin.conf` (gitignored). Its server is the internal IP; the runbook changes it to `https://127.0.0.1:6443` for the IAP tunnel (`127.0.0.1` is in the API certificate).
+  - `docs/runbooks/kubespray.md`: setup, create, reach the API, smoke test, add/remove a worker, upgrade, reset, troubleshooting. `infra/terraform/README.md`: new files and a **teardown** section.
+- **Teardown:** `terraform destroy -target=google_compute_network.lab -target=google_service_account.nodes` removes the 13 cluster resources and keeps the budget and APIs (checked with `plan -destroy`). A plain `terraform destroy` would delete the budget too. Disks the CSI driver makes from phase 23 on are not in Terraform: delete the PVCs before the teardown.
+- Verified (against GCP, commands and output in the pull request):
+  - I4: `terraform apply` created 14 resources. `gcloud compute ssh --tunnel-through-iap` reached all three VMs. None has an external IP. Each reached Docker Hub's registry and showed the Cloud NAT address (35.184.4.78) as its public IP.
+  - I5: `cluster.yml` finished with `failed=0` (18.5 minutes). `kubectl get nodes` over the IAP tunnel: `cp-1`, `worker-1`, `worker-2` all `Ready`, v1.36.4, containerd 2.3.5. Smoke test from the runbook: two `nginx:1.30.9-alpine` Pods, one on each worker. Each reached the Service `web` by name and both Pod IPs (cross-node over VXLAN). The Calico IP pool shows `vxlan=Always ipip=Never`. The `smoke` namespace was deleted afterwards.
+- Lessons for later runs (in the runbook):
+  - `cluster.yml` took four runs: two Spot preemptions, then a run that failed on stale facts. Kubespray caches facts for a day (`fact_caching` in its `ansible.cfg`), so after the workers were recreated it pinged their old IPs. Use `--flush-cache` after any VM is recreated.
+  - The "Increase sysctl value" task takes about 6 minutes over IAP: each item is a separate SSH round trip. `gcloud` suggests installing NumPy on the laptop for faster IAP tunnels; not done.
+- Not verified / left open:
+  - No etcd backup (I5 "Future issues").
+  - Upgrade, `scale.yml` and `reset.yml` in the runbook are written from Kubespray's docs and have not been run.
+  - The nodes' log and metric roles are unused for now: no logging or monitoring agent is installed on the VMs.
+- Defects noticed outside the scope, not fixed:
+  - The phase 21 Terraform's `google_project_service` resources plan with `deletion_policy = "DELETE"`. The phase 21 notes say a destroy leaves the APIs on; worth checking before anyone runs a full destroy. The targeted teardown above does not touch them.
+  - Still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks.
