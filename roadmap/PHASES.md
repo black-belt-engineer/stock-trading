@@ -28,7 +28,7 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 18 | S1, S2 | 07-streaming.md | 12 | done |
 | 19 | S3 steps 2–6, M4 step 3 | 07-streaming.md, 03-market-data.md | 08 | done |
 | 20 | I1 | 09-deployment.md | 19 | done |
-| 21 | I2, I3 | 09-deployment.md | 20 | todo |
+| 21 | I2, I3 | 09-deployment.md | 20 | done |
 | 22 | I4, I5 | 09-deployment.md | 21 | todo |
 | 23 | I6 | 09-deployment.md | 22 | todo |
 | 24 | I7 | 09-deployment.md | 23 | todo |
@@ -223,10 +223,12 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 ### 22 · Network, VMs and Kubespray (I4, I5)
 - Kubespray runs from the laptop over IAP. Pin the Kubespray release; check which Kubernetes versions it supports.
 - Match the firewall to the CNI's encapsulation (IP-in-IP or VXLAN), or Pods on different nodes cannot reach each other.
+- From phase 21: Terraform is **flat** in `infra/terraform/` (owner's choice, no `modules/` or `envs/dev/`, unlike the I2 plan). Add `network.tf` and `vms.tf` next to `main.tf`; the Compute Engine and IAP APIs are already enabled there. Zone: `us-central1-a` is the gcloud default on the laptop, not set in Terraform yet.
 
 ### 23 · Cluster add-ons (I6)
 - **Ask the owner:** which Gateway API controller.
 - DNS for the domain must point at the static IP from phase 22 before cert-manager can issue a certificate.
+- **There is no domain** (owner, 2026-12-20, CLAUDE.md). The I6 "Done when" (HTTPS at the domain with a valid certificate) cannot be met as written. **Ask the owner** before writing the cert-manager configuration: for example a wildcard-DNS name for the static IP such as `<ip>.sslip.io` with Let's Encrypt, or a self-signed issuer.
 
 ### 24 · Data services (I7)
 - **Ask the owner:** the Postgres setup (operator or plain StatefulSet), after checking whether a TimescaleDB image works with the operator.
@@ -237,6 +239,8 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - The realm JSON must serve both development and the cluster: make its URLs come from environment variables, and check `scripts/dev.sh` still works after the change (`pnpm dev:all`, log in once).
 - This phase builds Q9's reverse proxy. Test SSE through the Gateway: a stream must stay open, and close when its bff Pod is deleted.
 - The ingestor runs exactly one replica.
+- No domain (see phase 23): the hostname decided there becomes `KC_HOSTNAME`, `PUBLIC_ORIGIN` and the issuer. Google sign-in needs a redirect URI on a real public domain, so check whether Google accepts the chosen hostname before promising K3 in the cluster.
+- From phase 21: images are `mistorbosz/stock-<service>:<sha>` on Docker Hub, public (`stock-keycloak` for Keycloak), pushed by `.github/workflows/images.yml` on every push to `master`.
 
 ## Notes between phases
 
@@ -994,3 +998,31 @@ Each session appends here when it finishes: what the next phases need to know th
   - Docker Hub's layer download stalled twice on this network (2 MB of 56 MB in 10 minutes) while other downloads ran at about 1 MB/s. A plain `docker pull` of the same image then finished at once. CI builds on GitHub's runners are not affected.
   - The compose Postgres volume `stock-postgres-data` did not exist at the start of this session. `docker compose up` created it empty, and the `keycloak` database was created by hand, the way `dev.sh` does it. The compose containers were left **stopped**. The next `pnpm dev:all` sets up the rest (realm, topics).
 - Defects noticed outside the scope, not fixed: still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git (left out of the commits again), the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down.
+
+### After phase 21 (2026-12-20)
+- Decided by the owner during the session:
+  - **Terraform is flat in `infra/terraform/`**: `backend.tf`, `main.tf`, `variables.tf`, `terraform.tfvars`, `.terraform.lock.hcl`. No `modules/` and no `envs/dev/` (CLAUDE.md: no module until a second caller). This departs from the I2 plan's layout.
+  - **The billing account ID stays out of git**: variable `billing_account`, set in `infra/terraform/billing.auto.tfvars` on the laptop (gitignored). A fresh checkout needs that file before `terraform plan`.
+  - Region, project, state bucket, budget, no domain and the Docker Hub user were already settled in CLAUDE.md, so they were not asked again.
+- Built:
+  - State in `gs://kubernetes-lab-2026-tfstate`, prefix `terraform/state` (the bucket was made by hand; versioning on, uniform access, public access prevention enforced, checked with `gcloud`). Bootstrap steps are in `infra/terraform/README.md`; they were reconstructed from the project's state, not copied from the commands the owner ran.
+  - Terraform `~> 1.16` (laptop has 1.16.2; 1.17.3 is current), provider `hashicorp/google ~> 8.12`, locked at 8.12.0 (lock file has `linux_amd64` hashes only; another OS needs `terraform providers lock -platform=…`).
+  - The provider sets `user_project_override = true` and `billing_project`: the Billing Budgets API returns 403 for user credentials without a quota project (provider docs).
+  - Budget `kubernetes-lab-2026 monthly`: 20 USD, this project only, thresholds 0.25/0.5/0.9/1.0 on current spend, e-mail to billing admins (the default; no Pub/Sub or extra channels). **Choice made here:** `credit_types_treatment = EXCLUDE_ALL_CREDITS`, so the alerts follow usage before free-trial or promotional credits. Switch to the default (`INCLUDE_ALL_CREDITS`) to alert on what is actually charged.
+  - APIs enabled by Terraform: `billingbudgets`, `compute`, `iap`, `secretmanager`. Since provider 7, destroying a `google_project_service` leaves the API on, so `disable_on_destroy` is not set.
+  - `.github/workflows/ci.yml` (pull requests): pnpm 9.15.9 from `packageManager`, Node 22 with the pnpm store cached, `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm build`, `pnpm -r test`. **Contract tests are not in CI**: the one contract test skips itself without `CONTRACT_DATABASE_URL`. No secrets, `permissions: contents: read`.
+  - `.github/workflows/images.yml` (push to `master`): a matrix job for the seven images under `apps/`, `fail-fast: false`, and a `keycloak` job (JDK 21 Temurin, `pnpm build-keycloak-theme`, `mvn package`, then `infra/keycloak/Dockerfile`). Tags `mistorbosz/stock-<service>:<sha>` and `:latest`, GitHub Actions layer cache per image. Maven comes preinstalled on `ubuntu-24.04` (3.10.2 per the runner image list); Keycloakify needs it too.
+  - Actions pinned to exact release tags (checked on GitHub on 2026-12-20): checkout v7.0.1, setup-node v7.2.0, pnpm/action-setup v6.1.1, setup-java v6.3.0, docker/login-action v4.8.0, setup-buildx-action v4.4.1, build-push-action v7.4.0. Tags, not commit SHAs.
+- Verified:
+  - `terraform apply` (approved by the owner): 5 added. From a fresh clone of the branch (plus `billing.auto.tfvars`), `terraform plan -detailed-exitcode` gave "No changes". The state object is `gs://kubernetes-lab-2026-tfstate/terraform/state/default.tfstate`. `gcloud billing budgets list` shows the budget with all four thresholds.
+  - Locally: `pnpm build`, and `pnpm -r test` (one package at a time, 2 workers): every package passed, the contract test skipped.
+  - `ci.yml` on this pull request: see the pull request's checks.
+- Not verified:
+  - **`images.yml` has never run**: it runs only on a push to `master`, so the first run is the merge of this pull request. The I3 "Done when" (eight images tagged with the SHA on Docker Hub) is checked after the merge: the Actions tab, then `docker manifest inspect mistorbosz/stock-<service>:<sha>` for each image.
+  - Docker Hub creates a repository on the first push with the account's default visibility. If the default is private, the free plan's limit on private repositories may refuse some pushes; make the eight repositories public (or create them first).
+  - No budget alert has been received; nothing is billed yet.
+- Left open:
+  - Rotating the Docker Hub token: revoke it in Docker Hub (Account settings → Personal access tokens), make a new one with read and write scope, update the `DOCKERHUB_TOKEN` secret. Not written as a separate runbook.
+  - Terraform runs only from the laptop; `terraform plan` in CI is a later improvement (I2 "Future issues").
+  - No domain: phase 23's and 25's briefs now say to ask how TLS and the hostname are done.
+- Defects noticed outside the scope, not fixed: still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks.
