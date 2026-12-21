@@ -7,7 +7,7 @@ Everything in GCP is created from this folder, except the bootstrap below. One e
 | `backend.tf` | Where the state is kept: the GCS bucket from the bootstrap |
 | `main.tf` | Version pins, the provider, the billing budget, the APIs |
 | `network.tf` | VPC `lab`, subnet `nodes` (10.10.0.0/24), Cloud Router and NAT, firewall rules |
-| `vms.tf` | The nodes' service account and the three VMs: `cp-1` (on-demand), `worker-1` and `worker-2` (Spot) |
+| `vms.tf` | The nodes' service account and the three on-demand VMs: `cp-1`, `worker-1`, `worker-2` |
 | `outputs.tf` | Node names and internal IPs |
 | `variables.tf` | `project_id`, `region`, `billing_account` |
 | `terraform.tfvars` | The values of `project_id` and `region` |
@@ -56,7 +56,7 @@ terraform apply     # makes the changes, after asking
 
 ## Tear the cluster down
 
-The VMs cost money every hour they exist (roughly 3.5 USD a day). When you are done, destroy the network and the service account, and everything that depends on them (VMs, NAT, firewall rules, IAM bindings). The budget and the APIs stay:
+The VMs cost money every hour they exist (roughly 5.5 USD a day for the three VMs and NAT). When you are done, destroy the network and the service account, and everything that depends on them (VMs, NAT, firewall rules, IAM bindings). The budget and the APIs stay:
 
 ```bash
 terraform destroy -target=google_compute_network.lab -target=google_service_account.nodes
