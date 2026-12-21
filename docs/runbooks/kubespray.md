@@ -45,6 +45,8 @@ The first `gcloud compute ssh <node> --zone us-central1-a --tunnel-through-iap` 
    ../.venv/bin/ansible-playbook -i ../inventory/inventory.ini -u "$OSLOGIN_USER" -b cluster.yml
    ```
 
+4. Install the add-ons (Gateway, certificates, disks, metrics): `docs/runbooks/cluster-addons.md`.
+
 ## Reach the API
 
 The API listens on `cp-1:6443`, reachable only through IAP. Open a tunnel in a second terminal and leave it running:

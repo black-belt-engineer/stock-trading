@@ -2,7 +2,7 @@
 # build so a newer image never makes Terraform replace a running node.
 
 # The identity the nodes run as, instead of the default Compute Engine account (which has
-# Editor on the whole project). Phase 23 adds what the disk driver needs.
+# Editor on the whole project).
 resource "google_service_account" "nodes" {
   account_id   = "k8s-nodes"
   display_name = "Kubernetes nodes"
@@ -21,6 +21,41 @@ resource "google_project_iam_member" "nodes_metric_writer" {
   project = var.project_id
   role    = "roles/monitoring.metricWriter"
   member  = google_service_account.nodes.member
+}
+
+# The GCE Persistent Disk CSI driver (infra/k8s/platform/gce-pd-csi) runs with the nodes'
+# identity, read from the metadata server, so no service-account key exists anywhere.
+# These are the roles its upstream setup script grants (deploy/setup-project.sh, v1.30.0).
+
+# Create, delete, resize and snapshot disks.
+resource "google_project_iam_member" "nodes_storage_admin" {
+  project = var.project_id
+  role    = "roles/compute.storageAdmin"
+  member  = google_service_account.nodes.member
+}
+
+# Attach and detach disks to the VMs: not in storageAdmin, and instanceAdmin would allow far
+# more. A deleted custom role keeps its ID for 7 days, so the teardown leaves this one in place.
+resource "google_project_iam_custom_role" "pd_csi" {
+  role_id     = "pdCsiDriver"
+  title       = "GCE PD CSI driver"
+  permissions = ["compute.instances.get", "compute.instances.attachDisk", "compute.instances.detachDisk", "compute.disks.get"]
+
+  depends_on = [google_project_service.iam]
+}
+
+resource "google_project_iam_member" "nodes_pd_csi" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.pd_csi.id
+  member  = google_service_account.nodes.member
+}
+
+# Attaching a disk to a VM means acting as the VM's service account, so the driver needs
+# serviceAccountUser. Granted on k8s-nodes itself only, not project-wide.
+resource "google_service_account_iam_member" "nodes_act_as_self" {
+  service_account_id = google_service_account.nodes.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = google_service_account.nodes.member
 }
 
 # Control plane.

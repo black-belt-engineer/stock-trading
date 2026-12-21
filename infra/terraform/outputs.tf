@@ -7,3 +7,8 @@ output "nodes" {
     (google_compute_instance.worker_2.name) = google_compute_instance.worker_2.network_interface[0].network_ip
   }
 }
+
+# The static IP of the load balancer; the Traefik Service and the Gateway's hostname use it.
+output "gateway_ip" {
+  value = google_compute_address.gateway.address
+}

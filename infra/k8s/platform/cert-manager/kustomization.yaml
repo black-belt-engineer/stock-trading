@@ -1,0 +1,19 @@
+# cert-manager v1.22.0 from its release manifest: issues and renews the Gateway's TLS
+# certificate from Let's Encrypt (cluster-issuers.yaml, applied once this is running).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml
+
+# Gateway API support is off by default. With it on, cert-manager watches Gateways (a
+# certificate for each HTTPS listener) and answers HTTP-01 challenges with an HTTPRoute.
+# It checks for the Gateway API CRDs only at start: install them first.
+patches:
+  - target:
+      kind: Deployment
+      name: cert-manager
+      namespace: cert-manager
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --enable-gateway-api

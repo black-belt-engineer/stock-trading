@@ -30,7 +30,7 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 20 | I1 | 09-deployment.md | 19 | done |
 | 21 | I2, I3 | 09-deployment.md | 20 | done |
 | 22 | I4, I5 | 09-deployment.md | 21 | done |
-| 23 | I6 | 09-deployment.md | 22 | todo |
+| 23 | I6 | 09-deployment.md | 22 | done |
 | 24 | I7 | 09-deployment.md | 23 | todo |
 | 25 | I8, I9 | 09-deployment.md | 24 | todo |
 
@@ -236,6 +236,7 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - **Ask the owner:** the Postgres setup (operator or plain StatefulSet), after checking whether a TimescaleDB image works with the operator.
 - Redis needs `noeviction` with 256 MB and AOF persistence; Redpanda's topics need ADR-003's settings applied by a Job.
 - A tested restore is part of "Done when", not a later step.
+- From phase 23: the default StorageClass is `pd-balanced` (GCE PD CSI driver, `WaitForFirstConsumer`, reclaim `Delete`): a PVC with no class gets a GCP disk in `us-central1-a`, and deleting the PVC deletes the disk. Delete the PVCs before a Terraform teardown. VolumeSnapshot CRDs are not installed, so disk snapshots are not available for backups without adding them. Add-ons are plain manifests through Kustomize (`infra/k8s/platform/`, owner: no Helm for Traefik); ask the owner whether that rule also covers the Redpanda chart and any operator before choosing them.
 
 ### 25 · Keycloak and the apps (I8, I9)
 - The realm JSON must serve both development and the cluster: make its URLs come from environment variables, and check `scripts/dev.sh` still works after the change (`pnpm dev:all`, log in once).
@@ -243,6 +244,7 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - The ingestor runs exactly one replica.
 - No domain (see phase 23): the hostname decided there becomes `KC_HOSTNAME`, `PUBLIC_ORIGIN` and the issuer. Google sign-in needs a redirect URI on a real public domain, so check whether Google accepts the chosen hostname before promising K3 in the cluster.
 - From phase 21: images are `mistorbosz/stock-<service>:<sha>` on Docker Hub, public (`stock-keycloak` for Keycloak), pushed by `.github/workflows/images.yml` on every push to `master`.
+- From phase 23: the hostname is **`34-172-137-225.sslip.io`** (owner, 2026-12-21), with a Let's Encrypt production certificate. It changes if the static IP is destroyed (`docs/runbooks/cluster-addons.md`). The Gateway is `public` in namespace `platform`, class `traefik`; attach HTTPRoutes to listener `websecure` (port 8443, Traefik's entry point, not 443). Traefik does not buffer responses by default; still test SSE through it. The HTTP→HTTPS redirect is an HTTPRoute on listener `web` with a `RequestRedirect` filter; cert-manager's challenge route on `web` uses an exact path, so it still wins over a `/` prefix redirect. Traefik sees a node or Calico tunnel address as the client (kube-proxy SNAT), so `TRUST_PROXY` is the Pod range 10.233.64.0/18 and the visitor's IP is not available to the apps.
 
 ## Notes between phases
 
@@ -1056,3 +1058,28 @@ Each session appends here when it finishes: what the next phases need to know th
 - Defects noticed outside the scope, not fixed:
   - The phase 21 Terraform's `google_project_service` resources plan with `deletion_policy = "DELETE"`. The phase 21 notes say a destroy leaves the APIs on; worth checking before anyone runs a full destroy. The targeted teardown above does not touch them.
   - Still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks.
+
+### After phase 23 (2026-12-21)
+- Decided by the owner during the session:
+  - **Traefik v3.8.3 as the Gateway API controller, as plain Kubernetes manifests, no Helm.** The other add-ons follow the same rule: each comes from its upstream release manifest through a Kustomize folder in `infra/k8s/platform/`, with small commented patches. This departs from the I6 plan ("Helm chart or Kubespray option", "values committed").
+  - **Passthrough Network Load Balancer, not fixed NodePorts.** A passthrough LB cannot change ports, so traffic reaches the workers on 80/443. The Traefik Service lists the static IP under `externalIPs`, and kube-proxy (IPVS mode) hands it to Traefik on 8000/8443. This departs from the I4 step 4 wording. It also means firewall `allow-gateway` opens 80/443 on the `worker` tag to `0.0.0.0/0`: a passthrough LB keeps the visitor's source IP, so the "LB and health-check ranges only" rule from the phase 22 brief cannot be built.
+  - **Hostname `34-172-137-225.sslip.io` with Let's Encrypt** (HTTP-01 through the Gateway), staging first, then production. No domain is needed.
+  - **The upstream PD CSI driver, without a key file**, instead of Kubespray's `gcp_pd_csi_enabled`. Kubespray v2.32.0 ships driver v1.9.2 with 2020-era sidecars and requires a service-account key JSON. Upstream's `noauth` overlay (tag v1.30.0) uses the VM's `k8s-nodes` identity from the metadata server.
+  - **The cluster was left running** at the end.
+- Built:
+  - Terraform: `gateway.tf` (static IP `gateway`, unmanaged instance group `workers`, TCP:80 regional health check, external backend service, forwarding rule for ports 80 and 443, firewall `allow-gateway`) and `outputs.tf` `gateway_ip`. In `vms.tf`, on `k8s-nodes`: `compute.storageAdmin`, custom role `pdCsiDriver` (instances get/attachDisk/detachDisk, disks get), and `iam.serviceAccountUser` on the account itself only.
+  - `infra/k8s/platform/`: `gateway-api` (CRDs v1.7.1), `cert-manager` (v1.22.0, patched with `--enable-gateway-api`; `cluster-issuers.yaml` with staging and production), `traefik` (Namespace `platform`, Deployment with 2 replicas, non-root, read-only root, Service with `externalIPs`, GatewayClass `traefik`, Gateway `public`), `metrics-server` (v0.9.2 with `--kubelet-insecure-tls`), `gce-pd-csi` (namespace, upstream overlay, default StorageClass `pd-balanced`).
+  - `docs/runbooks/cluster-addons.md`: install order, both checks, certificates, what to change after a new IP, troubleshooting. The Terraform README's teardown now also targets the static IP and the health check: 22 resources; the budget, the APIs and the custom role stay. `kubespray.md` points to the add-ons runbook.
+- Verified (against GCP and the cluster, commands and output in the pull request):
+  - `terraform apply` (approved by the owner): 10 added; a following `plan` showed no changes. Both workers are `HEALTHY` in the backend service.
+  - Staging and then production certificates were each issued in about 30 seconds through the load balancer. `curl https://34-172-137-225.sslip.io/` without `-k` got 200 and the nginx test page through an HTTPRoute; `openssl` shows issuer Let's Encrypt `YR2`, valid until 2027-03-21.
+  - A 10 Gi PVC became a `pd-balanced` disk attached to `worker-1`. A file written there was read after the Pod was recreated on `worker-2`, with the disk then attached to `worker-2`. Deleting the namespace deleted the disk. The runbook's check blocks were then run exactly as written, and passed.
+  - `kubectl top nodes` and `kubectl top pods` work. The kubelet's serving certificate on `worker-1` is signed by its own `worker-1-ca`, which is why `--kubelet-insecure-tls` is needed.
+- Left open:
+  - `spec.externalIPs` is deprecated in Kubernetes 1.36 (`kubectl apply` warns). It works with kube-proxy today; the alternatives are in the runbook's "Later".
+  - The PD CSI controller's `csi-snapshotter` sidecar logs errors every few seconds, because the VolumeSnapshot CRDs are not installed. It is harmless. Install the external-snapshotter CRDs if snapshots are wanted, or patch the sidecar out.
+  - Upstream's overlay at v1.30.0 runs driver image v1.26.0; no v1.30.0 image exists on `registry.k8s.io`.
+  - Traefik sees node or tunnel addresses as clients, because the Service uses the default `externalTrafficPolicy: Cluster`.
+  - No HTTP→HTTPS redirect yet (phase 25, with the app routes).
+  - The daily cost figures in `infra/terraform/README.md` for the load balancer and IP (about 0.7 USD a day in use, 0.24 USD a day for an unused IP) are from memory of GCP's price list and were not checked against the pricing page.
+- Defects noticed outside the scope, not fixed: still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks, and the phase 21 `google_project_service` resources planning with `deletion_policy = "DELETE"`.

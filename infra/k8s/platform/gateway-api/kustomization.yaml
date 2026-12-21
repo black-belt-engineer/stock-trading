@@ -1,0 +1,7 @@
+# The Gateway API CRDs (GatewayClass, Gateway, HTTPRoute, ...), Standard channel. They are
+# not part of Kubernetes itself; every Gateway controller needs them installed first.
+# v1.7.x is what Traefik v3.8 is documented against.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml

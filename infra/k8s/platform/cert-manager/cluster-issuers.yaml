@@ -1,0 +1,40 @@
+# Two Let's Encrypt issuers. Staging first: its certificates are not trusted by browsers,
+# but its rate limits are generous, so mistakes cost nothing. Production once staging works.
+# Both prove control of the hostname with HTTP-01: Let's Encrypt fetches a token over plain
+# HTTP, which cert-manager serves through an HTTPRoute on the Gateway's `web` listener.
+# No e-mail: Let's Encrypt no longer sends expiry mails, and the repository is public.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-staging-account
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs:
+              - name: public
+                namespace: platform
+                kind: Gateway
+                sectionName: web
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-production
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-production-account
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs:
+              - name: public
+                namespace: platform
+                kind: Gateway
+                sectionName: web
