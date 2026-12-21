@@ -32,3 +32,7 @@ infra/keycloak/providers
 **/.terraform
 **/*.tfstate
 **/*.tfstate.*
+
+# Terraform and Ansible run from the laptop; no image needs them.
+infra/terraform
+infra/ansible
