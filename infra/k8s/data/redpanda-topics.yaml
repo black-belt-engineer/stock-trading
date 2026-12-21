@@ -1,0 +1,44 @@
+# Creates the two topics with ADR-003's settings, or sets them on a topic that already exists
+# (a service's ensureTopic creates a missing topic but never alters one). Same values as
+# scripts/dev.sh and packages/kafka/src/price-topic.ts. Safe to run again: to re-run it,
+#   kubectl -n data delete job redpanda-topics && kubectl apply -k infra/k8s/data
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redpanda-topics
+spec:
+  # Retries (with back-off) while the broker is still starting.
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: rpk
+          # The broker's image, for its rpk.
+          image: docker.redpanda.com/redpandadata/redpanda:v24.2.11
+          command:
+            - /bin/bash
+            - -euc
+            - |
+              # Tries to create the topic; if it exists, sets the configs on it instead.
+              ensure() {
+                local topic=$1 partitions=$2; shift 2
+                if rpk topic list | grep -qE "^${topic}[[:space:]]"; then
+                  local sets=()
+                  for c in "$@"; do sets+=(--set "$c"); done
+                  rpk topic alter-config "$topic" "${sets[@]}"
+                else
+                  local configs=()
+                  for c in "$@"; do configs+=(-c "$c"); done
+                  rpk topic create "$topic" -p "$partitions" -r 1 "${configs[@]}"
+                fi
+              }
+              # Price ticks: 12 hours in 1-hour segments (ADR-003 §3).
+              ensure stock-prices 6 retention.ms=43200000 segment.ms=3600000
+              # Account events from Keycloak: 7 days.
+              ensure identity.events 3 retention.ms=604800000
+              rpk topic describe stock-prices identity.events -c
+          env:
+            # rpk reads its broker list from here.
+            - name: RPK_BROKERS
+              value: redpanda-0.redpanda.data.svc.cluster.local:9092

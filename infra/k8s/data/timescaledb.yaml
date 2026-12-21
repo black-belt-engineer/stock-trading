@@ -1,0 +1,154 @@
+# TimescaleDB: one Postgres 15 server with two databases, `stockdb` (the platform) and
+# `keycloak` (identity), each owned by its own user. A plain StatefulSet (owner, 2026-12-21):
+# CloudNativePG's TimescaleDB image is the Apache-only edition, which lacks the continuous
+# aggregate, compression and retention policies the consumer's migrations create (ADR-003).
+# Same image line as docker-compose.yml: 2.28.3 is the last TimescaleDB release for Postgres 15.
+
+# The three passwords, copied from Secret Manager by External Secrets Operator.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: timescaledb
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: timescaledb
+  data:
+    - secretKey: POSTGRES_PASSWORD
+      remoteRef:
+        key: postgres-password
+    - secretKey: STOCKDB_PASSWORD
+      remoteRef:
+        key: stockdb-password
+    - secretKey: KEYCLOAK_DB_PASSWORD
+      remoteRef:
+        key: keycloak-db-password
+---
+# Runs once, when the data directory is empty, after the image's own scripts (which install
+# the extension in template1 and tune postgresql.conf to the container's limits).
+# Changing a password later is done in Postgres too (docs/runbooks/data-services.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timescaledb-init
+data:
+  010_databases.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    # stockdb comes from template1, so it has the extension, created by the superuser: the
+    # consumer's `CREATE EXTENSION IF NOT EXISTS` is then a no-op, which stockuser may run.
+    # keycloak comes from template0, without the extension.
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+      -v stock_pw="$STOCKDB_PASSWORD" -v kc_pw="$KEYCLOAK_DB_PASSWORD" <<'SQL'
+    CREATE ROLE stockuser LOGIN PASSWORD :'stock_pw';
+    CREATE DATABASE stockdb OWNER stockuser;
+    CREATE ROLE keycloak LOGIN PASSWORD :'kc_pw';
+    CREATE DATABASE keycloak OWNER keycloak TEMPLATE template0;
+    SQL
+---
+# Headless Service: gives the Pod the stable name timescaledb-0.timescaledb.data.svc, and
+# timescaledb.data.svc resolves to it. Apps connect to timescaledb.data.svc:5432.
+apiVersion: v1
+kind: Service
+metadata:
+  name: timescaledb
+spec:
+  clusterIP: None
+  selector:
+    app: timescaledb
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: timescaledb
+spec:
+  serviceName: timescaledb
+  replicas: 1
+  selector:
+    matchLabels:
+      app: timescaledb
+  template:
+    metadata:
+      labels:
+        app: timescaledb
+    spec:
+      # Enough for the preStop fast shutdown below.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: timescaledb
+          image: timescale/timescaledb:2.28.3-pg15
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            # The superuser stays `postgres` (the image's default); the apps use their own users.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: timescaledb
+                  key: POSTGRES_PASSWORD
+            - name: STOCKDB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: timescaledb
+                  key: STOCKDB_PASSWORD
+            - name: KEYCLOAK_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: timescaledb
+                  key: KEYCLOAK_DB_PASSWORD
+            # A subfolder: the disk's root holds lost+found, and initdb wants an empty folder.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: TIMESCALEDB_TELEMETRY
+              value: "off"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            # One file, so the image's own scripts in the same folder stay visible.
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d/010_databases.sh
+              subPath: 010_databases.sh
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          # Ready once the real server listens on TCP (the first-start server only uses the socket).
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
+          lifecycle:
+            # Kubernetes stops containers with SIGTERM, which Postgres reads as "smart" shutdown:
+            # wait for every client to leave. A fast shutdown ends the sessions and stops cleanly.
+            preStop:
+              exec:
+                command: ["su-exec", "postgres", "pg_ctl", "stop", "-m", "fast", "-w", "-t", "50"]
+      volumes:
+        - name: init
+          configMap:
+            name: timescaledb-init
+  # One disk per Pod, from the default StorageClass (pd-balanced; 10 GB is its minimum size).
+  # Deleting the StatefulSet keeps the claim and the disk; deleting the claim deletes the disk.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

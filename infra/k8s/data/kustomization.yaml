@@ -1,0 +1,14 @@
+# The data services (roadmap I7): TimescaleDB, Redis and Redpanda in namespace `data`.
+# Needs the platform add-ons first: the default StorageClass (gce-pd-csi) and External
+# Secrets Operator with its store. Order and checks: docs/runbooks/data-services.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: data
+resources:
+  - namespace.yaml
+  - network-policy.yaml
+  - timescaledb.yaml
+  - timescaledb-backup.yaml
+  - redis.yaml
+  - redpanda.yaml
+  - redpanda-topics.yaml
