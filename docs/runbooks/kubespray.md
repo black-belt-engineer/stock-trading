@@ -164,4 +164,5 @@ To get rid of the VMs too, use the teardown in `infra/terraform/README.md` inste
 - **A worker is `NotReady` / Ansible cannot reach it:** `gcloud compute instances list`; if it shows `TERMINATED`, `gcloud compute instances start worker-1 --zone us-central1-a`. It rejoins by itself.
 - **`kubectl` hangs or says connection refused:** the IAP tunnel to 6443 is not running, or the kubeconfig still has the internal IP (repeat `set-cluster` above).
 - **A rerun of `cluster.yml`** is safe: Kubespray only changes what differs.
+- **A VM was recreated** (new internal IP): Kubespray caches each node's facts for a day (`fact_caching` in its `ansible.cfg`) and will use the old IP, failing with `ping` errors. Add `--flush-cache` to the next `ansible-playbook` run.
 - **Spot workers** (if you switch them back on in `vms.tf`): Google can stop one at any time. On 2026-12-21 `worker-1` was preempted twice within 20 minutes, each time in the middle of `cluster.yml`, which then stops with the worker `UNREACHABLE`. Check with `gcloud compute operations list --filter='operationType=compute.instances.preempted'`, start the VM again and rerun `cluster.yml`.
