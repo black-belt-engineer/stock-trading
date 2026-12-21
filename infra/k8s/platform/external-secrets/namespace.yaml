@@ -1,0 +1,5 @@
+# The rendered chart puts everything in this namespace but does not create it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: external-secrets
