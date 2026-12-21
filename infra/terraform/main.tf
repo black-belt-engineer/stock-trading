@@ -80,3 +80,8 @@ resource "google_project_service" "iap" {
 resource "google_project_service" "secretmanager" {
   service = "secretmanager.googleapis.com"
 }
+
+# IAM: the service account the nodes run as (phase 22).
+resource "google_project_service" "iam" {
+  service = "iam.googleapis.com"
+}
