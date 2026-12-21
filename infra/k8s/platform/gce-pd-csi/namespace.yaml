@@ -1,0 +1,6 @@
+# The overlay puts everything in this namespace but does not create it (upstream's deploy
+# script does that with kubectl).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gce-pd-csi-driver

@@ -1,0 +1,95 @@
+# Traefik v3.8.3 as the cluster's Gateway API controller: it reads Gateway and HTTPRoute
+# objects and routes HTTP(S) traffic from the load balancer to Services. Written by hand,
+# without the Helm chart (owner, 2026-12-21).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+---
+# The name the ClusterRoleBinding from Traefik's RBAC file refers to (see kustomization.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: traefik-controller
+  namespace: platform
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik
+  namespace: platform
+spec:
+  # Two Pods, so one can restart while the other serves.
+  replicas: 2
+  selector:
+    matchLabels: { app: traefik }
+  template:
+    metadata:
+      labels: { app: traefik }
+    spec:
+      serviceAccountName: traefik-controller
+      # Prefer one Pod per worker.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels: { app: traefik }
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: traefik
+          image: traefik:v3.8.3
+          args:
+            # Entry points, the ports Traefik listens on. Above 1024 so it runs as non-root;
+            # the Service below maps 80 and 443 to them. The Gateway's listeners must use
+            # these same port numbers (gateway.yaml).
+            - --entryPoints.web.address=:8000
+            - --entryPoints.websecure.address=:8443
+            # /ping on the internal `traefik` entry point (:8080), for the probes below.
+            - --ping=true
+            # Configuration comes from Gateway API objects only.
+            - --providers.kubernetesgateway=true
+            # The address shown in `kubectl get gateway`: the load balancer's static IP.
+            - --providers.kubernetesgateway.statusaddress.ip=34.172.137.225
+            # One line per request in the Pod's log.
+            - --accesslog=true
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          ports:
+            - { name: web, containerPort: 8000 }
+            - { name: websecure, containerPort: 8443 }
+            - { name: traefik, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /ping, port: traefik }
+          livenessProbe:
+            httpGet: { path: /ping, port: traefik }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+# How traffic reaches Traefik. The load balancer (infra/terraform/gateway.tf) passes packets
+# through unchanged, still addressed to the static IP on port 80 or 443. Listing that IP
+# under externalIPs makes kube-proxy on every node send such packets to a Traefik Pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik
+  namespace: platform
+spec:
+  selector: { app: traefik }
+  externalIPs: [34.172.137.225]
+  ports:
+    - { name: web, port: 80, targetPort: web }
+    - { name: websecure, port: 443, targetPort: websecure }

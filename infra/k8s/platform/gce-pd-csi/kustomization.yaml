@@ -1,0 +1,11 @@
+# The GCE Persistent Disk CSI driver: a PersistentVolumeClaim becomes a new GCP disk, which
+# the driver attaches to whichever node runs the Pod. Upstream's own `noauth` overlay at tag
+# v1.30.0: it drops the service-account key the default install expects, so the driver uses
+# the VM's identity (k8s-nodes, roles in infra/terraform/vms.tf) from the metadata server.
+# Upstream pins the driver image in that overlay to v1.26.0; it is left as upstream tests it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - https://github.com/kubernetes-sigs/gcp-compute-persistent-disk-csi-driver//deploy/kubernetes/overlays/noauth?ref=v1.30.0
+  - storageclass.yaml

@@ -1,0 +1,40 @@
+# The GatewayClass says "Gateways of class traefik are run by Traefik".
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: traefik
+spec:
+  controllerName: traefik.io/gateway-controller
+---
+# The one public Gateway, for the hostname sslip.io resolves to the static IP. HTTPRoutes
+# from any namespace may attach to it (phase 25 adds the app's routes).
+# The annotation makes cert-manager request a certificate for the HTTPS listener's hostname
+# and store it in the Secret named under certificateRefs. Use letsencrypt-staging until it
+# works, then letsencrypt-production.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: platform
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+spec:
+  gatewayClassName: traefik
+  listeners:
+    # Ports are Traefik's entry point ports (traefik.yaml), not 80/443.
+    - name: web
+      protocol: HTTP
+      port: 8000
+      hostname: 34-172-137-225.sslip.io
+      allowedRoutes:
+        namespaces: { from: All }
+    - name: websecure
+      protocol: HTTPS
+      port: 8443
+      hostname: 34-172-137-225.sslip.io
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: public-tls
+      allowedRoutes:
+        namespaces: { from: All }

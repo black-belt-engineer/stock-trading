@@ -1,0 +1,16 @@
+# The default StorageClass: a PVC that names no class gets a pd-balanced disk.
+# WaitForFirstConsumer creates the disk only once a Pod using it is scheduled, in that node's
+# zone (a disk is zonal; all nodes are in us-central1-a). reclaimPolicy Delete: deleting the
+# PVC deletes the disk, so delete PVCs on purpose, and before the Terraform teardown.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: pd-balanced
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: pd-balanced
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete
