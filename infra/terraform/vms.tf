@@ -23,7 +23,7 @@ resource "google_project_iam_member" "nodes_metric_writer" {
   member  = google_service_account.nodes.member
 }
 
-# Control plane: on-demand, because losing it takes the whole cluster down.
+# Control plane.
 # can_ip_forward lets the node send packets for its Pods (Kubespray's GCP guide).
 # OS Login: SSH access comes from your Google account's IAM roles, not from keys in metadata.
 resource "google_compute_instance" "cp_1" {
@@ -56,8 +56,15 @@ resource "google_compute_instance" "cp_1" {
   }
 }
 
-# Workers: Spot VMs, much cheaper, but Google may stop them at any time. They are stopped,
-# not deleted, so `gcloud compute instances start worker-1` brings one back.
+# Workers: on-demand, like the control plane. Spot VMs were tried first (owner, 2026-12-21)
+# but worker-1 was preempted twice within 20 minutes, each time in the middle of Kubespray.
+# To try Spot again, add to a worker:
+#   scheduling {
+#     provisioning_model          = "SPOT"
+#     preemptible                 = true
+#     automatic_restart           = false
+#     instance_termination_action = "STOP"
+#   }
 resource "google_compute_instance" "worker_1" {
   name           = "worker-1"
   zone           = "us-central1-a"
@@ -65,11 +72,11 @@ resource "google_compute_instance" "worker_1" {
   tags           = ["worker"]
   can_ip_forward = true
 
+  # Written out, because Terraform keeps the old value when the block is simply left out.
   scheduling {
-    provisioning_model          = "SPOT"
-    preemptible                 = true
-    automatic_restart           = false
-    instance_termination_action = "STOP"
+    provisioning_model = "STANDARD"
+    preemptible        = false
+    automatic_restart  = true
   }
 
   boot_disk {
@@ -101,11 +108,11 @@ resource "google_compute_instance" "worker_2" {
   tags           = ["worker"]
   can_ip_forward = true
 
+  # Written out, because Terraform keeps the old value when the block is simply left out.
   scheduling {
-    provisioning_model          = "SPOT"
-    preemptible                 = true
-    automatic_restart           = false
-    instance_termination_action = "STOP"
+    provisioning_model = "STANDARD"
+    preemptible        = false
+    automatic_restart  = true
   }
 
   boot_disk {
