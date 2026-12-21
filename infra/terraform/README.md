@@ -7,8 +7,9 @@ Everything in GCP is created from this folder, except the bootstrap below. One e
 | `backend.tf` | Where the state is kept: the GCS bucket from the bootstrap |
 | `main.tf` | Version pins, the provider, the billing budget, the APIs |
 | `network.tf` | VPC `lab`, subnet `nodes` (10.10.0.0/24), Cloud Router and NAT, firewall rules |
-| `vms.tf` | The nodes' service account and the three on-demand VMs: `cp-1`, `worker-1`, `worker-2` |
-| `outputs.tf` | Node names and internal IPs |
+| `vms.tf` | The nodes' service account (with the disk driver's roles) and the three on-demand VMs: `cp-1`, `worker-1`, `worker-2` |
+| `gateway.tf` | Static IP `gateway`, the passthrough load balancer for 80/443 to the workers, firewall `allow-gateway` |
+| `outputs.tf` | Node names and internal IPs, the gateway IP |
 | `variables.tf` | `project_id`, `region`, `billing_account` |
 | `terraform.tfvars` | The values of `project_id` and `region` |
 | `billing.auto.tfvars` | The billing account ID. **Not in git** (you create it, see below) |
@@ -56,15 +57,18 @@ terraform apply     # makes the changes, after asking
 
 ## Tear the cluster down
 
-The VMs cost money every hour they exist (roughly 5.5 USD a day for the three VMs and NAT). When you are done, destroy the network and the service account, and everything that depends on them (VMs, NAT, firewall rules, IAM bindings). The budget and the APIs stay:
+The VMs cost money every hour they exist (roughly 5.5 USD a day for the three VMs and NAT, plus about 0.7 USD a day for the load balancer and its IP). When you are done, destroy the network, the service account, the static IP and the health check, and everything that depends on them (VMs, NAT, load balancer, firewall rules, IAM bindings): 22 resources. The budget, the APIs and the custom role `pdCsiDriver` stay (a deleted custom role blocks its ID for 7 days, and it costs nothing):
 
 ```bash
-terraform destroy -target=google_compute_network.lab -target=google_service_account.nodes
+terraform destroy -target=google_compute_network.lab -target=google_service_account.nodes \
+  -target=google_compute_address.gateway -target=google_compute_region_health_check.gateway
 ```
+
+The static IP is the cluster's hostname (`<ip>.sslip.io`). After a rebuild it is a new IP: update it in `infra/k8s/platform/traefik/` (see `docs/runbooks/cluster-addons.md`). To keep the same IP across rebuilds, leave `-target=google_compute_address.gateway` out; an unused static IP costs about 0.24 USD a day.
 
 A plain `terraform destroy` would also delete the budget, so don't use it. `terraform apply` brings the cluster's VMs back (then run Kubespray again, `docs/runbooks/kubespray.md`).
 
-Disks: each VM's boot disk is deleted with it. From phase 23 the CSI driver creates disks for PersistentVolumes; Terraform does not know them. Before the destroy, delete the PersistentVolumeClaims (or, afterwards, `gcloud compute disks list` and delete what is left), or they keep costing money.
+Disks: each VM's boot disk is deleted with it. The CSI driver (phase 23) creates a disk for each PersistentVolumeClaim; Terraform does not know them. Before the destroy, delete the PersistentVolumeClaims while the cluster still runs (the StorageClass deletes the disk with its claim), or afterwards delete what `gcloud compute disks list --filter='name~^pvc-'` still shows, or they keep costing money.
 
 ## Rules
 
