@@ -1,0 +1,75 @@
+# Quotes, history and the live price stream. Only the bff calls it.
+# Readiness covers Redis but not Postgres (owner, 2026-12-22): with Postgres down, live prices
+# keep working and only history and candles fail.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sse-service
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: sse-service
+    # Builds the URL around the password.
+    template:
+      data:
+        DATABASE_URL: "postgresql://stockuser:{{ .stockdb_password }}@timescaledb.data.svc:5432/stockdb"
+  data:
+    - secretKey: stockdb_password
+      remoteRef: { key: stockdb-password }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sse-service
+spec:
+  selector: { app: sse-service }
+  ports:
+    - port: 3003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sse-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: sse-service }
+  template:
+    metadata:
+      labels: { app: sse-service }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: sse-service
+          image: mistorbosz/stock-sse-service
+          envFrom:
+            - configMapRef: { name: sse-service }
+            - secretRef: { name: sse-service }
+          ports:
+            - { name: http, containerPort: 3003 }
+          # Readiness checks what the service needs; liveness only that the process answers.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          # Keep serving for 5 seconds after the Pod is told to stop, until no new request is
+          # sent to it. Only then does the process get SIGTERM.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

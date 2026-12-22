@@ -1,0 +1,61 @@
+# Writes the prices from Kafka to TimescaleDB and Redis. Runs its database migrations at start,
+# under a lock, so more replicas are safe; more than 6 (the topic's partitions) would sit idle.
+# Nothing connects to it, so it has no Service.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: consumer
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: consumer
+    # Builds the URL around the password.
+    template:
+      data:
+        DATABASE_URL: "postgresql://stockuser:{{ .stockdb_password }}@timescaledb.data.svc:5432/stockdb"
+  data:
+    - secretKey: stockdb_password
+      remoteRef: { key: stockdb-password }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: consumer
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: consumer }
+  template:
+    metadata:
+      labels: { app: consumer }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: consumer
+          image: mistorbosz/stock-consumer
+          envFrom:
+            - configMapRef: { name: consumer }
+            - secretRef: { name: consumer }
+          ports:
+            - { name: http, containerPort: 3002 }
+          # Readiness checks what the service needs; liveness only that the process answers.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

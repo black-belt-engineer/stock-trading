@@ -1,0 +1,74 @@
+# The backend-for-frontend: keeps the tokens in Redis, gives the browser a session cookie, and
+# forwards API calls and the stream with the token. It needs Keycloak at start: until Keycloak
+# is ready its Pods restart a few times, which is normal on a first install.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: bff
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: bff
+  data:
+    - secretKey: KC_BFF_CLIENT_SECRET
+      remoteRef: { key: kc-bff-client-secret }
+    # Encrypts the sessions in Redis. Changing it logs everybody out.
+    - secretKey: SESSION_ENCRYPTION_KEY
+      remoteRef: { key: session-encryption-key }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bff
+spec:
+  selector: { app: bff }
+  ports:
+    - port: 3005
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bff
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: bff }
+  template:
+    metadata:
+      labels: { app: bff }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bff
+          image: mistorbosz/stock-bff
+          envFrom:
+            - configMapRef: { name: bff }
+            - secretRef: { name: bff }
+          ports:
+            - { name: http, containerPort: 3005 }
+          # Readiness checks what the service needs; liveness only that the process answers.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          # Keep serving for 5 seconds after the Pod is told to stop, until no new request is
+          # sent to it. Only then does the process get SIGTERM.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

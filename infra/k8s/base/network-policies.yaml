@@ -1,0 +1,96 @@
+# Who may connect to whom. A Pod that any policy selects refuses everything the policies do
+# not allow, so the first policy closes `apps` and the others open single paths. The kubelet's
+# health probes come from the Pod's own node, which Calico always lets through. Outgoing
+# traffic is not restricted.
+
+# Nothing reaches a Pod in `apps` unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: apps
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# bff: from the Gateway, and from Keycloak (back-channel logout when a session ends).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bff
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels: { app: bff }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # One list item with both selectors: Traefik Pods in namespace `platform`.
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: platform }
+          podSelector:
+            matchLabels: { app: traefik }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: identity }
+          podSelector:
+            matchLabels: { app: keycloak }
+      ports:
+        - port: 3005
+---
+# frontend: from the Gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels: { app: frontend }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: platform }
+          podSelector:
+            matchLabels: { app: traefik }
+      ports:
+        - port: 8080
+---
+# sse-service and portfolio: from the bff only, which adds the user's access token.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: behind-bff
+  namespace: apps
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [sse-service, portfolio] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: bff }
+      ports:
+        - port: 3003
+        - port: 3006
+---
+# keycloak: from the Gateway (login pages), and from the apps (tokens, public keys, user lookups).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak
+  namespace: identity
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: platform }
+          podSelector:
+            matchLabels: { app: traefik }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: apps }
+      ports:
+        - port: 8080

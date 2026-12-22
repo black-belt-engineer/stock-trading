@@ -1,0 +1,17 @@
+# Keycloak and the seven apps (roadmap I8, I9), without anything that belongs to one cluster:
+# the hostname, image tags and replica counts are in overlays/kubespray. Apply the overlay,
+# not this folder. Order and checks: docs/runbooks/apps.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - network-policies.yaml
+  - routes.yaml
+  - keycloak
+  - ingestor
+  - consumer
+  - sse-service
+  - bff
+  - portfolio
+  - mailer
+  - frontend

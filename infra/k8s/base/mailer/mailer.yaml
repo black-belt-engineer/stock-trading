@@ -1,0 +1,41 @@
+# Welcome emails. Off in the cluster (owner, 2026-12-22): without SMTP settings it starts, logs
+# "Welcome emails are off" and stays healthy. To turn it on: docs/runbooks/apps.md.
+# Nothing connects to it, so it has no Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailer
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mailer }
+  template:
+    metadata:
+      labels: { app: mailer }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mailer
+          image: mistorbosz/stock-mailer
+          envFrom:
+            - configMapRef: { name: mailer }
+          ports:
+            - { name: http, containerPort: 3007 }
+          # Readiness checks what the service needs; liveness only that the process answers.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: identity
+resources:
+  - keycloak.yaml
+  # The realm file as ConfigMap `keycloak-realm`.
+  - ../../../keycloak
+configMapGenerator:
+  - name: keycloak
+    literals:
+      - KC_DB_URL=jdbc:postgresql://timescaledb.data.svc:5432/keycloak
+      - KC_DB_USERNAME=keycloak
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      # TLS ends at the Gateway, which passes on the original scheme and host in
+      # X-Forwarded-* headers. Only Pods (10.233.64.0/18) are believed.
+      - KC_HTTP_ENABLED=true
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_PROXY_TRUSTED_ADDRESSES=10.233.64.0/18
+      # The apps call Keycloak on its Service name; the token and key URLs it answers with
+      # then use that name too. The issuer stays KC_HOSTNAME (set in the overlay).
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+      # The admin console is not on the Gateway: reach it with kubectl port-forward.
+      - KC_HOSTNAME_ADMIN=http://localhost:8080
+      # Filled into the realm file at import, with APP_ORIGIN from the overlay.
+      - BFF_INTERNAL_URL=http://bff.apps.svc:3005
+      # "Continue with Google" is off (owner, 2026-12-22): the provider ships disabled.
+      - GOOGLE_CLIENT_ID=
+      - GOOGLE_CLIENT_SECRET=

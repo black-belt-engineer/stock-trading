@@ -1,0 +1,112 @@
+# Keycloak: one replica of our own image (infra/keycloak/Dockerfile), a plain Deployment
+# instead of the Keycloak Operator (owner, 2026-12-22). Its data is in the `keycloak` database.
+
+# Passwords and client secrets from Secret Manager. The client secrets are filled into the
+# realm file at import; the bff and portfolio get the same values.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: keycloak
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: keycloak
+  data:
+    - secretKey: KC_DB_PASSWORD
+      remoteRef: { key: keycloak-db-password }
+    - secretKey: KC_BOOTSTRAP_ADMIN_PASSWORD
+      remoteRef: { key: kc-bootstrap-admin-password }
+    - secretKey: KC_BFF_CLIENT_SECRET
+      remoteRef: { key: kc-bff-client-secret }
+    - secretKey: KC_PORTFOLIO_CLIENT_SECRET
+      remoteRef: { key: kc-portfolio-client-secret }
+    - secretKey: KC_MAILER_CLIENT_SECRET
+      remoteRef: { key: kc-mailer-client-secret }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector: { app: keycloak }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  replicas: 1
+  # Stop the old Pod before starting the new one: two at once would need cache clustering.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: keycloak
+          image: mistorbosz/stock-keycloak
+          args:
+            # The image is already built for these build-time options.
+            - start
+            - --optimized
+            # Imports the realm only when it does not exist yet (docs/runbooks/apps.md).
+            - --import-realm
+            # Our event listener publishes sign-ups and account deletions here (K6).
+            - --spi-events-listener--stock-kafka--bootstrap-servers=redpanda.data.svc:9092
+            - --spi-events-listener--stock-kafka--topic=identity.events
+          envFrom:
+            - configMapRef: { name: keycloak }
+            - secretRef: { name: keycloak }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+          # Up to 5 minutes for the first start, which creates the tables and the realm. The
+          # other two probes begin once this one has passed.
+          startupProbe:
+            httpGet: { path: /health/started, port: management }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+          livenessProbe:
+            httpGet: { path: /health/live, port: management }
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            # The JVM's heap is 70% of this.
+            limits: { memory: 1536Mi }
+          # The root filesystem stays writable: Keycloak writes below /opt/keycloak/data.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+# Keycloak's part of the public origin: the realm's pages and its CSS and scripts. In this
+# namespace, because a route may only point at Services of its own namespace.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak
+spec:
+  parentRefs:
+    - { name: public, namespace: platform, sectionName: websecure }
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /realms }
+        - path: { type: PathPrefix, value: /resources }
+      backendRefs:
+        - { name: keycloak, port: 8080 }

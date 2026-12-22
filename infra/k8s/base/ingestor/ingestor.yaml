@@ -1,0 +1,42 @@
+# Generates the simulated prices and publishes them to `stock-prices`. Nothing connects to it,
+# so it has no Service. Exactly one replica, never two at once: two would publish every price
+# twice. That is why the old Pod stops before the new one starts (Recreate).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingestor
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: ingestor }
+  template:
+    metadata:
+      labels: { app: ingestor }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: ingestor
+          image: mistorbosz/stock-ingestor
+          envFrom:
+            - configMapRef: { name: ingestor }
+          ports:
+            - { name: http, containerPort: 3001 }
+          # Readiness checks what the service needs; liveness only that the process answers.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
