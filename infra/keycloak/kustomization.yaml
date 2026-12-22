@@ -1,0 +1,9 @@
+# Turns the realm file into the ConfigMap `keycloak-realm` for the cluster. It lives here
+# because Kustomize only reads files below the folder of the kustomization that names them.
+# Used by infra/k8s/base/keycloak; Docker Compose mounts the file directly.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: keycloak-realm
+    files:
+      - realm-stock-platform.json

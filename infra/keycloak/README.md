@@ -45,10 +45,10 @@ The BFF (`apps/bff`, K4) is the only client. The browser never sees a token.
 | `publicClient` | `false`, secret `${KC_BFF_CLIENT_SECRET}` | Confidential: the BFF authenticates with a secret that `scripts/dev.sh` writes to `.env.local`. |
 | Flows | standard flow only | No implicit flow, no direct access grants (password grant), no service account, no device or CIBA grant. |
 | `pkce.code.challenge.method` | `S256` | Required on top of the secret; a request without a challenge is rejected. |
-| `redirectUris` | `http://localhost:5173/bff/callback` | Exact, no wildcard. |
-| `post.logout.redirect.uris` | `http://localhost:5173/*` | Any page of the app after logout. |
+| `redirectUris` | `${APP_ORIGIN}/bff/callback` | Exact, no wildcard. `APP_ORIGIN` is the app's public origin: `http://localhost:5173` in compose, `https://<hostname>` in the cluster. |
+| `post.logout.redirect.uris` | `${APP_ORIGIN}/*` | Any page of the app after logout. |
 | `frontchannelLogout` | `false` | Back-channel logout only. |
-| `backchannel.logout.url` | `http://host.docker.internal:3005/bff/backchannel-logout`, session required | Keycloak calls the BFF on the host when a session ends (admin console, another client, expiry). The logout token carries `sid`. The BFF has port 3005 since `apps/auth` was deleted. Once the BFF runs in compose, the host becomes `bff`. |
+| `backchannel.logout.url` | `${BFF_INTERNAL_URL}/bff/backchannel-logout`, session required | `BFF_INTERNAL_URL` is where Keycloak reaches the BFF: `http://host.docker.internal:3005` in compose, `http://bff.apps.svc:3005` in the cluster. Keycloak calls it when a session ends (admin console, another client, expiry). The logout token carries `sid`. |
 | Audience mapper | custom audience `stock-platform`, access token only | The services keep `JWT_AUDIENCE=stock-platform`. The access token's `aud` is `["stock-platform", "account"]`; the ID token's stays `stock-bff`. |
 
 The user profile is a JSON string inside `components`, because Keycloak stores it that way. To change it, edit it in the admin console (Realm settings → User profile → JSON editor) to validate it, then copy the result back here as a single escaped string.
@@ -113,4 +113,4 @@ The image copies the JARs from where their builds write them (`apps/keycloak-the
 
 - **Build-time options**, fixed in the image: `KC_DB=postgres`, `KC_HEALTH_ENABLED=true` and the providers. Changing any of them means building again. Metrics stay off until the monitoring stage (owner decision, 2026-12-17).
 - **Run-time options**, given when the container starts (I8): `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`, the proxy settings, and the listener's `--spi-events-listener--stock-kafka--…` flags.
-- The realm file is not in the image; I8 decides how the cluster imports it.
+- The realm file is not in the image. `kustomization.yaml` in this folder turns it into a ConfigMap, which `infra/k8s/base/keycloak` mounts at `/opt/keycloak/data/import`. Changing the realm in the cluster: `docs/runbooks/apps.md`.
