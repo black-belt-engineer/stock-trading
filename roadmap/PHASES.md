@@ -239,6 +239,7 @@ Each brief adds only what the plan files do not say: scope limits, decisions to 
 - From phase 23: the default StorageClass is `pd-balanced` (GCE PD CSI driver, `WaitForFirstConsumer`, reclaim `Delete`): a PVC with no class gets a GCP disk in `us-central1-a`, and deleting the PVC deletes the disk. Delete the PVCs before a Terraform teardown. VolumeSnapshot CRDs are not installed, so disk snapshots are not available for backups without adding them. Add-ons are plain manifests through Kustomize (`infra/k8s/platform/`, owner: no Helm for Traefik); ask the owner whether that rule also covers the Redpanda chart and any operator before choosing them.
 
 ### 25 · Keycloak and the apps (I8, I9)
+- **Part 1 is done (2026-12-22): everything that needs no cluster.** What remains is the cluster itself: see "Phase 25, part 1" at the end of this file, and `docs/runbooks/apps.md`. `TRUST_PROXY`, named below and in I9 step 6, no longer exists: it was deleted with the hand-written auth in phase 12, and no service uses the client's address.
 - The realm JSON must serve both development and the cluster: make its URLs come from environment variables, and check `scripts/dev.sh` still works after the change (`pnpm dev:all`, log in once).
 - This phase builds Q9's reverse proxy. Test SSE through the Gateway: a stream must stay open, and close when its bff Pod is deleted.
 - The ingestor runs exactly one replica.
@@ -1119,3 +1120,34 @@ Each session appends here when it finishes: what the next phases need to know th
   - Redpanda v24.2.11 is old (v26.x is current); kept for parity with development.
   - **The cluster was torn down at the end** (owner): `kubectl delete namespace data` first (its three disks were deleted, `gcloud compute disks list` shows none), then the targeted `terraform destroy`, 35 resources. The static IP went with it, so the next hostname is a new `<ip>.sslip.io`. Kept: the budget, the APIs, the custom role, the 12 Secret Manager entries with their values, and the backup bucket with one dump.
 - Defects noticed outside the scope, not fixed: still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks, and the phase 21 `google_project_service` resources planning with `deletion_policy = "DELETE"`.
+
+### Phase 25, part 1 (2026-12-22): what needs no cluster
+- Asked for by the owner: do the work that needs no cluster, open a draft pull request, and stop before anything billable. Nothing was created in GCP. The phase stays `in progress`.
+- Decided by the owner during the session:
+  - **Keycloak as a plain Deployment**, not the Keycloak Operator.
+  - **The BFF ends its open streams on SIGTERM** (code change), instead of only a longer grace period.
+  - **The SSE service's readiness stays Redis only**: with Postgres down, live prices keep working.
+  - **Welcome mail and Google sign-in are off in the cluster.** How to turn them on: `docs/runbooks/apps.md`.
+- Built:
+  - `infra/k8s/base/` (one folder per service, `routes.yaml`, `network-policies.yaml`, `namespaces.yaml`) and `infra/k8s/overlays/kubespray/` (hostname, image tags, replica counts). Two replicas of `bff`, `sse-service` and `frontend`; one of the rest.
+  - The realm file takes `${APP_ORIGIN}` and `${BFF_INTERNAL_URL}`. Compose sets the localhost values, the cluster its own. `infra/keycloak/kustomization.yaml` turns the file into a ConfigMap.
+  - `apps/bff`: a `preClose` hook ends open `/stream` responses. Before, `close()` waited for them forever.
+  - `docs/runbooks/apps.md`, with one command that replaces the old hostname everywhere.
+- Different from the plan:
+  - `/portfolio` needs its own `Exact` match to the frontend: the Gateway API ignores a trailing slash in a prefix, so `/portfolio/` alone would also send the page to the bff.
+  - The NetworkPolicy lets Keycloak reach the bff too, not only the Gateway: back-channel logout needs it.
+  - No `TRUST_PROXY` (see the brief). Keycloak has the equivalent, `KC_PROXY_TRUSTED_ADDRESSES`, set to the Pod range.
+  - Migrations need no Job: the runner takes a Postgres advisory lock.
+  - Keycloak's root filesystem stays writable; every other container's is read-only.
+- Verified without a cluster:
+  - The overlay renders, and `kubeconform` accepts all 36 resources, including the Gateway API and External Secrets ones.
+  - The published images (`26ec30b`; the bff with this branch's `dist`) ran in Docker with the overlay's own settings, the manifests' users, no capabilities and read-only filesystems (Keycloak's writable), behind Traefik v3.8.3 with the same paths written in its file format. Worked: sign-up with the custom theme, the `__Host-session` cookie with `Secure`, the watchlist, the stream, logout, back-channel logout, and the session after a bff restart. Stopping the bff during a stream took 0.2 s, exit code 0. `consumer` and `ingestor` were not part of this run.
+  - Development: `scripts/dev.sh --setup-only`, then the apps without the mailer, and one login through the bff with live prices. A fresh import with compose's values gives the same URLs as before.
+- **Not verified, needs the cluster:** the HTTPRoutes and NetworkPolicies themselves, the redirect's `Location`, the certificate, the ExternalSecrets, the stream through the real Gateway, prices, charts and paper trades, and every "Done when" of I8 and I9.
+- For part 2:
+  - **The overlay's tags are `26ec30b`, which has no bff fix.** Images are built only on a push to `master`, so the fix reaches Docker Hub after a merge. Set the new tag then.
+  - The hostname in the overlay belongs to the destroyed IP. Run step 1 of the runbook after `terraform apply`.
+- Defects noticed, not fixed:
+  - **Keycloak answers 500 on login pages when the name of the Kafka broker does not resolve.** The `stock-kafka` listener (K6) creates its producer inside the request, and the constructor throws (`IdentityEventPublisher.connect`). `redpanda.data.svc` is a headless Service, so its name is expected to disappear while the Redpanda Pod is not ready: a Keycloak that starts during that time would let nobody log in until Redpanda is back. A broker whose name resolves but does not answer is harmless. `infra/keycloak/README.md` says nothing the listener does can fail a request, which is not true for this case.
+  - The mailer's "emails are off" message names `.env.local`, also in the cluster.
+  - Still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks, and the phase 21 `google_project_service` resources planning with `deletion_policy = "DELETE"`.
