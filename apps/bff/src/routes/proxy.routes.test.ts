@@ -194,4 +194,23 @@ describe("proxy routes", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(up.state.streamClosed).toBe(true);
   });
+
+  it("ends open streams when the BFF shuts down, instead of waiting for them", async () => {
+    const up = await startUpstream();
+    const bff = await startBff(up.url, known);
+    const browser = await new Promise<{ closed: Promise<void> }>((resolve, reject) => {
+      const req = httpRequest(`${bff.url}/stream`, { headers: { cookie: "session=good" } }, (res) => {
+        const closed = new Promise<void>((done) => res.on("close", () => done()));
+        res.on("error", () => undefined);
+        res.once("data", () => resolve({ closed }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+
+    // `close()` hangs until the test times out if the stream is left open.
+    await bff.app.close();
+    await browser.closed;
+    await expect.poll(() => up.state.streamClosed).toBe(true);
+  });
 });
