@@ -1,0 +1,52 @@
+# Everything that belongs to this one cluster: hostname, image tags, replica counts.
+#   kubectl apply -k infra/k8s/overlays/kubespray
+# The runbook (docs/runbooks/apps.md) shows how to change the hostname and the tags.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+
+# The public hostname, in the settings that need it. `merge` adds these to the ConfigMaps of
+# the base. A ConfigMap's name ends in a hash of its content, so a changed value gives a new
+# name and restarts the Pods that use it.
+configMapGenerator:
+  - name: keycloak
+    namespace: identity
+    behavior: merge
+    literals:
+      - KC_HOSTNAME=https://34-172-137-225.sslip.io
+      - APP_ORIGIN=https://34-172-137-225.sslip.io
+  - name: bff
+    namespace: apps
+    behavior: merge
+    literals:
+      - PUBLIC_ORIGIN=https://34-172-137-225.sslip.io
+      - KEYCLOAK_ISSUER_URL=https://34-172-137-225.sslip.io/realms/stock-platform
+  - name: sse-service
+    namespace: apps
+    behavior: merge
+    literals:
+      - JWT_ISSUER=https://34-172-137-225.sslip.io/realms/stock-platform
+  - name: portfolio
+    namespace: apps
+    behavior: merge
+    literals:
+      - JWT_ISSUER=https://34-172-137-225.sslip.io/realms/stock-platform
+
+# The exact build of each image: the commit it was built from (.github/workflows/images.yml).
+images:
+  - { name: mistorbosz/stock-keycloak, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-ingestor, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-consumer, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-sse-service, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-bff, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-portfolio, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-mailer, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-frontend, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+
+# Two of each service a browser depends on, so one can restart. The rest stay at one; the
+# ingestor must (base/ingestor).
+replicas:
+  - { name: sse-service, count: 2 }
+  - { name: bff, count: 2 }
+  - { name: frontend, count: 2 }

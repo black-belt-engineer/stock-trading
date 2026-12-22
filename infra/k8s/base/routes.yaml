@@ -1,0 +1,45 @@
+# The one public origin (README Q9): what the Vite proxy does in development. Both routes
+# attach to the Gateway `public` (infra/k8s/platform/traefik/gateway.yaml) and take its
+# hostname. Keycloak's paths are in keycloak/keycloak.yaml, next to its Service.
+#
+# The most specific match wins: Exact first, then the longest prefix.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app
+  namespace: apps
+spec:
+  parentRefs:
+    - { name: public, namespace: platform, sectionName: websecure }
+  rules:
+    # Sign-in, and every API call and the price stream, through the bff.
+    - matches:
+        - path: { type: PathPrefix, value: /bff }
+        - path: { type: PathPrefix, value: /stream }
+        - path: { type: PathPrefix, value: /quotes }
+        - path: { type: PathPrefix, value: /portfolio }
+      backendRefs:
+        - { name: bff, port: 3005 }
+    # `/portfolio` alone is a page of the app; only what is below it is the API. The Gateway
+    # API ignores a trailing slash in a prefix, so the page needs its own exact match.
+    - matches:
+        - path: { type: Exact, value: /portfolio }
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - { name: frontend, port: 8080 }
+---
+# Plain HTTP goes to HTTPS. cert-manager's challenge route uses an exact path, so it still wins.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: apps
+spec:
+  parentRefs:
+    - { name: public, namespace: platform, sectionName: web }
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

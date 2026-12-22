@@ -1,3 +1,4 @@
+import type { ServerResponse } from "node:http";
 import replyFrom from "@fastify/reply-from";
 import type { FastifyPluginAsync } from "fastify";
 import { requireCsrfHeader } from "../services/csrf.js";
@@ -37,6 +38,14 @@ export const proxyRoutes: FastifyPluginAsync<ProxyRouteDeps> = async (fastify, o
   // Bodies of any type go through as they came instead of being parsed (JSON keeps its parser).
   fastify.addContentTypeParser("*", (_request, payload, done) => done(null, payload));
 
+  // Price streams never end by themselves, so `server.close()` would wait for them until
+  // Kubernetes kills the Pod. End them first: the browser reconnects, to another instance, and
+  // resumes with `Last-Event-ID`. Ordinary requests still get to finish.
+  const openStreams = new Set<ServerResponse>();
+  fastify.addHook("preClose", async () => {
+    for (const stream of openStreams) stream.destroy();
+  });
+
   for (const url of paths) {
     fastify.route({
       method: [...METHODS],
@@ -66,6 +75,11 @@ export const proxyRoutes: FastifyPluginAsync<ProxyRouteDeps> = async (fastify, o
     }
     if (session === undefined) {
       return reply.code(401).send({ error: "Not signed in", code: "UNAUTHENTICATED" });
+    }
+
+    if (request.routeOptions.url === "/stream") {
+      openStreams.add(reply.raw);
+      reply.raw.once("close", () => openStreams.delete(reply.raw));
     }
 
     return reply.from(request.raw.url ?? "/", {

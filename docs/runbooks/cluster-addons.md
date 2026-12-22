@@ -160,13 +160,9 @@ gcloud compute disks list --filter='name~^pvc-'   # empty after a few seconds
 
 ## After a rebuild: a new static IP
 
-If the teardown destroyed the static IP, the next `terraform apply` gets a new one (`terraform output gateway_ip`), and the hostname changes with it. Replace the old IP in:
+If the teardown destroyed the static IP, the next `terraform apply` gets a new one, and the hostname changes with it. `docs/runbooks/apps.md` ("Install", step 1) replaces the old one everywhere under `infra/k8s` with one command: the Traefik Service and Deployment, both Gateway listeners, and the apps' overlay. Do it before installing Traefik. The examples in this runbook still show the old name.
 
-- `infra/k8s/platform/traefik/traefik.yaml`: `externalIPs` and `--providers.kubernetesgateway.statusaddress.ip`
-- `infra/k8s/platform/traefik/gateway.yaml`: both listeners' `hostname` (dashes instead of dots)
-- this runbook's examples
-
-Then apply `traefik` again; cert-manager gets a certificate for the new name.
+If Traefik was already installed, apply `traefik` again; cert-manager gets a certificate for the new name.
 
 ## When something goes wrong
 

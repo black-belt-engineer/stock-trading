@@ -1,0 +1,72 @@
+# Watchlist, alerts and paper trading. Runs its migrations at start. One replica: its nightly
+# cleanup of deleted users has not been checked with two.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: portfolio
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: portfolio
+    # Builds the URL around the password.
+    template:
+      data:
+        DATABASE_URL: "postgresql://stockuser:{{ .stockdb_password }}@timescaledb.data.svc:5432/stockdb"
+        KC_PORTFOLIO_CLIENT_SECRET: "{{ .client_secret }}"
+  data:
+    - secretKey: stockdb_password
+      remoteRef: { key: stockdb-password }
+    - secretKey: client_secret
+      remoteRef: { key: kc-portfolio-client-secret }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portfolio
+spec:
+  selector: { app: portfolio }
+  ports:
+    - port: 3006
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: portfolio }
+  template:
+    metadata:
+      labels: { app: portfolio }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: portfolio
+          image: mistorbosz/stock-portfolio
+          envFrom:
+            - configMapRef: { name: portfolio }
+            - secretRef: { name: portfolio }
+          ports:
+            - { name: http, containerPort: 3006 }
+          # Readiness checks what the service needs; liveness only that the process answers.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

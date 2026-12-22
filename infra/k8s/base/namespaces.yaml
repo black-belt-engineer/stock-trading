@@ -1,0 +1,11 @@
+# The data services accept connections from exactly these two namespaces
+# (infra/k8s/data/network-policy.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apps
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: identity

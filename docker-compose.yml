@@ -115,6 +115,11 @@ services:
       # without them the Google provider stays disabled (scripts/dev.sh decides).
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      # Read by the realm import as ${APP_ORIGIN} and ${BFF_INTERNAL_URL}: the app's public origin
+      # (login and logout redirects), and where Keycloak reaches the BFF for back-channel logout.
+      # The cluster sets its own values (infra/k8s/base/keycloak).
+      APP_ORIGIN: http://localhost:5173
+      BFF_INTERNAL_URL: http://host.docker.internal:3005
       # Own database in the shared Postgres container; never stockdb. scripts/dev.sh creates it.
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
