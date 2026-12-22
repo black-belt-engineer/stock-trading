@@ -123,7 +123,7 @@ The apps have no disks. Deleting the data services' claims first is what matters
 
 ## Troubleshooting
 
-- **Login pages answer 500, and Keycloak logs `No resolvable bootstrap urls`:** Keycloak's event listener creates its Kafka client on the first event and fails when the name `redpanda.data.svc` does not resolve, which is the case while the Redpanda Pod is not ready. Fix Redpanda (`kubectl -n data get pods`); Keycloak recovers by itself on the next request.
+- **Keycloak logs `Could not publish user.…`:** the event listener could not reach Redpanda (`kubectl -n data get pods`). Logins keep working, and the next event tries again, but that one message is lost. For a deleted account, the portfolio service's nightly cleanup removes the data instead.
 - **bff in `CrashLoopBackOff` with `OIDC discovery failed: issuer is …`:** `KEYCLOAK_ISSUER_URL` and `KC_HOSTNAME` in the overlay differ. They must be the same hostname.
 - **Keycloak shows "Invalid parameter: redirect_uri":** the realm was imported with another hostname. See "Changing the realm".
 - **404 from Traefik on every path:** the hostname does not match the Gateway's listener, or a route was not accepted: `kubectl describe httproute -A`, look at `Accepted` and `ResolvedRefs`.

@@ -95,7 +95,7 @@ A Maven module (Java 21, `kafka-clients` shaded and relocated into the JAR). `sc
   - `{ "type": "user.registered", "userId": "<sub>", "occurredAt": <epoch ms> }` on `REGISTER`, which Keycloak fires for the sign-up form and for a first sign-in with Google. Read by the mailer.
 - Only after Keycloak's transaction commits, so a deletion or registration that rolls back is never announced.
 - Sends on a background thread with short timeouts (at most about 10 s). A send that fails is logged at `ERROR` with the user id and is lost: for a deletion the portfolio service's nightly cleanup repairs it; for a registration no welcome email goes out. Nothing it does can fail the user's request.
-- The producer is created at the first event, so a broker that is down when Keycloak starts does not stop Keycloak.
+- The producer is created on that background thread, at the first message. A broker that is down, or whose name does not resolve, stops neither Keycloak nor a login; the next message tries again.
 - Broker and topic: `--spi-events-listener--stock-kafka--bootstrap-servers=kafka:29092` and `--…--topic=identity.events` in compose. `kafka:29092` is Redpanda's listener for containers; `localhost:9092` is for apps on the host.
 - `mvn -f infra/keycloak/event-listener/pom.xml package` builds and runs its unit tests.
 

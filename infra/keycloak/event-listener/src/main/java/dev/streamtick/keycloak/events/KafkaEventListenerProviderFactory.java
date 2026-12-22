@@ -21,14 +21,14 @@ public final class KafkaEventListenerProviderFactory implements EventListenerPro
   public static final String ID = "stock-kafka";
   private static final Logger LOG = Logger.getLogger(KafkaEventListenerProviderFactory.class);
 
-  private String bootstrapServers;
-  private String topic;
-  private volatile IdentityEventPublisher publisher;
+  private IdentityEventPublisher publisher;
 
   @Override
   public void init(Config.Scope config) {
-    bootstrapServers = config.get("bootstrapServers", "kafka:29092");
-    topic = config.get("topic", "identity.events");
+    String bootstrapServers = config.get("bootstrapServers", "kafka:29092");
+    String topic = config.get("topic", "identity.events");
+    // Opens no connection, so a broker that is down stops neither Keycloak nor a login.
+    publisher = IdentityEventPublisher.create(bootstrapServers, topic);
     LOG.infof("stock-kafka listener: user deletions and registrations go to %s on %s", topic, bootstrapServers);
   }
 
@@ -38,23 +38,12 @@ public final class KafkaEventListenerProviderFactory implements EventListenerPro
 
   @Override
   public EventListenerProvider create(KeycloakSession session) {
-    return new KafkaEventListenerProvider(session, publisher());
-  }
-
-  /** Created on first use, so a broker that is down at start-up never stops Keycloak starting. */
-  private IdentityEventPublisher publisher() {
-    IdentityEventPublisher current = publisher;
-    if (current != null) return current;
-    synchronized (this) {
-      if (publisher == null) publisher = IdentityEventPublisher.connect(bootstrapServers, topic);
-      return publisher;
-    }
+    return new KafkaEventListenerProvider(session, publisher);
   }
 
   @Override
   public void close() {
-    IdentityEventPublisher current = publisher;
-    if (current != null) current.close();
+    if (publisher != null) publisher.close();
   }
 
   @Override

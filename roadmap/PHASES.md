@@ -1132,6 +1132,7 @@ Each session appends here when it finishes: what the next phases need to know th
   - `infra/k8s/base/` (one folder per service, `routes.yaml`, `network-policies.yaml`, `namespaces.yaml`) and `infra/k8s/overlays/kubespray/` (hostname, image tags, replica counts). Two replicas of `bff`, `sse-service` and `frontend`; one of the rest.
   - The realm file takes `${APP_ORIGIN}` and `${BFF_INTERNAL_URL}`. Compose sets the localhost values, the cluster its own. `infra/keycloak/kustomization.yaml` turns the file into a ConfigMap.
   - `apps/bff`: a `preClose` hook ends open `/stream` responses. Before, `close()` waited for them forever.
+  - The `stock-kafka` listener (K6, fixed here at the owner's request) creates its Kafka producer on its background thread, at the first message. Before, it did so inside the request, and every login page answered 500 when the broker's name did not resolve, as with the headless `redpanda.data.svc` while Redpanda is not ready. Checked in a real Keycloak: login works without the name, and events arrive once the broker is there.
   - `docs/runbooks/apps.md`, with one command that replaces the old hostname everywhere.
 - Different from the plan:
   - `/portfolio` needs its own `Exact` match to the frontend: the Gateway API ignores a trailing slash in a prefix, so `/portfolio/` alone would also send the page to the bff.
@@ -1145,9 +1146,8 @@ Each session appends here when it finishes: what the next phases need to know th
   - Development: `scripts/dev.sh --setup-only`, then the apps without the mailer, and one login through the bff with live prices. A fresh import with compose's values gives the same URLs as before.
 - **Not verified, needs the cluster:** the HTTPRoutes and NetworkPolicies themselves, the redirect's `Location`, the certificate, the ExternalSecrets, the stream through the real Gateway, prices, charts and paper trades, and every "Done when" of I8 and I9.
 - For part 2:
-  - **The overlay's tags are `26ec30b`, which has no bff fix.** Images are built only on a push to `master`, so the fix reaches Docker Hub after a merge. Set the new tag then.
+  - **The overlay's tags are `26ec30b`, which has neither the bff nor the Keycloak listener fix.** Images are built only on a push to `master`, so the fixes reach Docker Hub after a merge. Set the new tag then.
   - The hostname in the overlay belongs to the destroyed IP. Run step 1 of the runbook after `terraform apply`.
 - Defects noticed, not fixed:
-  - **Keycloak answers 500 on login pages when the name of the Kafka broker does not resolve.** The `stock-kafka` listener (K6) creates its producer inside the request, and the constructor throws (`IdentityEventPublisher.connect`). `redpanda.data.svc` is a headless Service, so its name is expected to disappear while the Redpanda Pod is not ready: a Keycloak that starts during that time would let nobody log in until Redpanda is back. A broker whose name resolves but does not answer is harmless. `infra/keycloak/README.md` says nothing the listener does can fail a request, which is not true for this case.
   - The mailer's "emails are off" message names `.env.local`, also in the cluster.
   - Still open from earlier notes: `tsconfig.app.tsbuildinfo` tracked in git, the consumer stopping for good after a long Redis outage, `/health/ready` blocking while Redis is down, the ingestor's `/health/ready` having no checks, and the phase 21 `google_project_service` resources planning with `deletion_policy = "DELETE"`.
