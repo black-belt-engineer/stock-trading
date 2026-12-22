@@ -1,0 +1,130 @@
+# Redpanda: one Kafka-compatible broker, a plain StatefulSet instead of the Helm chart
+# (owner, 2026-12-21). Same version and memory settings as docker-compose.yml, but not in
+# development mode: that mode skips fsync, so a crash could lose acknowledged messages.
+# Apps use KAFKA_BROKERS=redpanda.data.svc:9092; the broker then tells them its own name,
+# redpanda-0.redpanda.data.svc.cluster.local:9092, which resolves through the headless Service.
+
+# The broker's own config file. The image ships a development profile in
+# /etc/redpanda/redpanda.yaml (developer_mode, fsync bypassed, write caching, topics created
+# on first use); this replaces it at every start. rpk adds the addresses from the flags below.
+# Cluster-wide properties (write caching, auto-created topics) are left at their production
+# defaults, which are off: the topics Job creates the topics.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redpanda-config
+data:
+  redpanda.yaml: |
+    redpanda:
+      data_directory: /var/lib/redpanda/data
+      developer_mode: false
+      # Broker-to-broker RPC and the admin API (health, metrics). The start-up checks
+      # outside development mode require both to be written here.
+      rpc_server:
+        address: 0.0.0.0
+        port: 33145
+      admin:
+        - address: 0.0.0.0
+          port: 9644
+    rpk:
+      # The vCPUs of an e2 VM are shared: don't pin threads to cores or busy-poll.
+      overprovisioned: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redpanda
+spec:
+  clusterIP: None
+  selector:
+    app: redpanda
+  ports:
+    - name: kafka
+      port: 9092
+    - name: admin
+      port: 9644
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redpanda
+spec:
+  serviceName: redpanda
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redpanda
+  template:
+    metadata:
+      labels:
+        app: redpanda
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        # The image runs as user redpanda (101); the new disk must be writable for it.
+        fsGroup: 101
+      containers:
+        - name: redpanda
+          image: docker.redpanda.com/redpandadata/redpanda:v24.2.11
+          # rpk rewrites its config file at start, so the ConfigMap is copied, not mounted there.
+          command:
+            - /bin/bash
+            - -c
+            - cp /config/redpanda.yaml /etc/redpanda/redpanda.yaml && exec rpk redpanda start "$@"
+            - rpk
+          args:
+            - --kafka-addr
+            - internal://0.0.0.0:9092
+            - --advertise-kafka-addr
+            - internal://redpanda-0.redpanda.data.svc.cluster.local:9092
+            - --advertise-rpc-addr
+            - redpanda-0.redpanda.data.svc.cluster.local:33145
+            # One core and 1 GB for Seastar, as in development. Without --memory, Redpanda sizes
+            # itself from the node's RAM, not the container limit.
+            - --smp
+            - "1"
+            - --memory
+            - 1G
+            - --reserve-memory
+            - 0M
+          ports:
+            - name: kafka
+              containerPort: 9092
+            - name: admin
+              containerPort: 9644
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/redpanda/data
+            - name: config
+              mountPath: /config
+          resources:
+            # Requests equal to the limit: the broker gets its memory for sure.
+            requests:
+              cpu: 500m
+              memory: 1536Mi
+            # Room for the 1G above plus the process's own overhead, as in docker-compose.yml.
+            limits:
+              memory: 1536Mi
+          readinessProbe:
+            httpGet:
+              path: /v1/status/ready
+              port: admin
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: admin
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+      volumes:
+        - name: config
+          configMap:
+            name: redpanda-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

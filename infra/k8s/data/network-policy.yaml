@@ -1,0 +1,22 @@
+# Who may connect to the data services: Pods in `apps` and `identity` (phase 25), and Pods
+# in `data` itself (the backup, the topics Job, Redpanda's own admin calls). Everything else
+# is refused. Calico enforces NetworkPolicies. Outgoing traffic is not restricted.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-apps-and-identity
+spec:
+  # Every Pod in the namespace.
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # Every namespace carries its own name in this label (Kubernetes sets it).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: identity
+        - podSelector: {}

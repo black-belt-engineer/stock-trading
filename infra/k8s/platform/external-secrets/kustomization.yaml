@@ -1,0 +1,10 @@
+# External Secrets Operator: copies Secret Manager entries into Kubernetes Secrets.
+# The ClusterSecretStore is applied separately, once the operator's webhook is up
+# (cluster-secret-store.yaml, as with cert-manager's issuers).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  # The CRDs from the same tag. Too large for client-side apply: use --server-side.
+  - https://raw.githubusercontent.com/external-secrets/external-secrets/v2.15.0/deploy/crds/bundle.yaml
+  - external-secrets.yaml

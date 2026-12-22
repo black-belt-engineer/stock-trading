@@ -1,0 +1,62 @@
+# Nightly logical backup of both databases to gs://kubernetes-lab-2026-backups/timescaledb/.
+# pg_dump in custom format (-Fc), one file per database. The bucket deletes dumps after 14
+# days (infra/terraform/backups.tf). Restoring needs the same TimescaleDB version and
+# timescaledb_pre_restore()/post_restore(): see docs/runbooks/data-services.md.
+# Run one now with: kubectl -n data create job --from=cronjob/timescaledb-backup backup-now
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: timescaledb-backup
+spec:
+  # 03:00 UTC every day.
+  schedule: "0 3 * * *"
+  timeZone: Etc/UTC
+  # Never two at once; keep the last few runs to read their logs.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          # 1. Dump into a shared scratch folder, with the server's own image, so pg_dump and
+          #    the server are the same version.
+          initContainers:
+            - name: dump
+              image: timescale/timescaledb:2.28.3-pg15
+              command:
+                - /bin/bash
+                - -ec
+                - |
+                  for db in stockdb keycloak; do
+                    pg_dump -h timescaledb -U postgres -Fc -f "/backup/$db.dump" "$db"
+                  done
+                  ls -l /backup
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: timescaledb
+                      key: POSTGRES_PASSWORD
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          # 2. Upload as the node's service account (metadata server, no key file); it may
+          #    write to this bucket only.
+          containers:
+            - name: upload
+              image: google/cloud-sdk:596.0.1-alpine
+              command:
+                - /bin/sh
+                - -ec
+                - gcloud storage cp /backup/*.dump "gs://kubernetes-lab-2026-backups/timescaledb/$(date -u +%Y-%m-%dT%H%M%SZ)/"
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            # Scratch space on the node; the database is small (about 80 MB after two weeks).
+            - name: backup
+              emptyDir:
+                sizeLimit: 2Gi
