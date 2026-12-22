@@ -32,7 +32,7 @@ Statuses: `todo`, `in progress`, `done`. The next phase is the first row that is
 | 22 | I4, I5 | 09-deployment.md | 21 | done |
 | 23 | I6 | 09-deployment.md | 22 | done |
 | 24 | I7 | 09-deployment.md | 23 | done |
-| 25 | I8, I9 | 09-deployment.md | 24 | todo |
+| 25 | I8, I9 | 09-deployment.md | 24 | in progress |
 
 ## Phase briefs
 
