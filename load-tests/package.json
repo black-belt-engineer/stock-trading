@@ -1,0 +1,13 @@
+{
+  "name": "@stock-platform/load-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/k6": "^2.4.1",
+    "typescript": "^5.8.3"
+  }
+}
