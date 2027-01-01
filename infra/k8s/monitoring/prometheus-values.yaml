@@ -1,0 +1,68 @@
+# Prometheus (metrics) and Grafana (the web page for everything), from the chart
+# kube-prometheus-stack. It also brings node-exporter and kube-state-metrics (numbers about the
+# nodes, Pods and Deployments) and ready-made Kubernetes dashboards.
+
+prometheus:
+  prometheusSpec:
+    # The apps push their metrics here (OpenTelemetry) instead of being scraped.
+    enableOTLPReceiver: true
+    # Kept in the Pod, not on a disk: lost when the Pod is deleted, fine for a 1-2 day lab.
+    retention: 2d
+    nodeSelector: { kubernetes.io/hostname: worker-3 }
+    resources:
+      requests: { cpu: 200m, memory: 1Gi }
+      limits: { memory: 2Gi }
+
+grafana:
+  nodeSelector: { kubernetes.io/hostname: worker-3 }
+  sidecar:
+    datasources:
+      alertmanager: { enabled: false }
+  # Prometheus is already a data source. These two add logs and traces, with links between
+  # them: from a log line to its trace, and from a trace to what the service logged then.
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc:3100
+      jsonData:
+        derivedFields:
+          - name: trace_id
+            matcherRegex: '"trace_id":"(\w+)"'
+            url: $${__value.raw}
+            datasourceUid: tempo
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc:3200
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          # From a minute before the trace to a minute after it.
+          spanStartTimeShift: -1m
+          spanEndTimeShift: 1m
+          tags: [{ key: service.name, value: app }]
+
+prometheusOperator:
+  nodeSelector: { kubernetes.io/hostname: worker-3 }
+
+kube-state-metrics:
+  nodeSelector: { kubernetes.io/hostname: worker-3 }
+
+# Alertmanager sends alerts to people, and nobody is on call here. Firing alerts are still
+# listed in Prometheus and Grafana.
+alertmanager:
+  enabled: false
+
+# Kubespray lets these listen on the control plane's own address only, so Prometheus cannot
+# reach them and would report them as down.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

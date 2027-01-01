@@ -1,4 +1,4 @@
-# What the Helm charts do not bring: the namespace and Headlamp's role.
+# What the Helm charts do not bring: the namespace, Headlamp's role and the apps' dashboard.
 # Apply this first, then install the charts (docs/runbooks/monitoring.md).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -6,3 +6,11 @@ namespace: monitoring
 resources:
   - namespace.yaml
   - headlamp-role.yaml
+
+# Grafana loads every ConfigMap with this label as a dashboard.
+configMapGenerator:
+  - name: apps-dashboard
+    files: [apps-dashboard.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
