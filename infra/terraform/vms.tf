@@ -134,6 +134,12 @@ resource "google_compute_instance" "worker_1" {
     email  = google_service_account.nodes.email
     scopes = ["cloud-platform"]
   }
+
+  # The disk driver attaches the databases' disks to the workers. Terraform does not know
+  # them, and would detach them from the running VM.
+  lifecycle {
+    ignore_changes = [attached_disk]
+  }
 }
 
 resource "google_compute_instance" "worker_2" {
@@ -169,5 +175,10 @@ resource "google_compute_instance" "worker_2" {
   service_account {
     email  = google_service_account.nodes.email
     scopes = ["cloud-platform"]
+  }
+
+  # As on worker-1: leave the disk driver's disks alone.
+  lifecycle {
+    ignore_changes = [attached_disk]
   }
 }
