@@ -50,6 +50,7 @@ spec:
           image: mistorbosz/stock-sse-service
           envFrom:
             - configMapRef: { name: sse-service }
+            - configMapRef: { name: telemetry }
             - secretRef: { name: sse-service }
           ports:
             - { name: http, containerPort: 3003 }

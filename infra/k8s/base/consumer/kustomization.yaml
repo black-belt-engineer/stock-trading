@@ -7,5 +7,6 @@ configMapGenerator:
   - name: consumer
     literals:
       - NODE_ENV=production
+      - OTEL_SERVICE_NAME=consumer
       - KAFKA_BROKERS=redpanda.data.svc:9092
       - REDIS_URL=redis://redis.data.svc:6379

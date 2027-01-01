@@ -7,6 +7,7 @@ configMapGenerator:
   - name: portfolio
     literals:
       - NODE_ENV=production
+      - OTEL_SERVICE_NAME=portfolio
       - KAFKA_BROKERS=redpanda.data.svc:9092
       - REDIS_URL=redis://redis.data.svc:6379
       # Keycloak on its internal address. JWT_ISSUER is in the overlay.
