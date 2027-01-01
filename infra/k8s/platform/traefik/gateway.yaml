@@ -25,13 +25,13 @@ spec:
     - name: web
       protocol: HTTP
       port: 8000
-      hostname: 34-172-137-225.sslip.io
+      hostname: 34-45-37-158.sslip.io
       allowedRoutes:
         namespaces: { from: All }
     - name: websecure
       protocol: HTTPS
       port: 8443
-      hostname: 34-172-137-225.sslip.io
+      hostname: 34-45-37-158.sslip.io
       tls:
         mode: Terminate
         certificateRefs:

@@ -14,35 +14,35 @@ configMapGenerator:
     namespace: identity
     behavior: merge
     literals:
-      - KC_HOSTNAME=https://34-172-137-225.sslip.io
-      - APP_ORIGIN=https://34-172-137-225.sslip.io
+      - KC_HOSTNAME=https://34-45-37-158.sslip.io
+      - APP_ORIGIN=https://34-45-37-158.sslip.io
   - name: bff
     namespace: apps
     behavior: merge
     literals:
-      - PUBLIC_ORIGIN=https://34-172-137-225.sslip.io
-      - KEYCLOAK_ISSUER_URL=https://34-172-137-225.sslip.io/realms/stock-platform
+      - PUBLIC_ORIGIN=https://34-45-37-158.sslip.io
+      - KEYCLOAK_ISSUER_URL=https://34-45-37-158.sslip.io/realms/stock-platform
   - name: sse-service
     namespace: apps
     behavior: merge
     literals:
-      - JWT_ISSUER=https://34-172-137-225.sslip.io/realms/stock-platform
+      - JWT_ISSUER=https://34-45-37-158.sslip.io/realms/stock-platform
   - name: portfolio
     namespace: apps
     behavior: merge
     literals:
-      - JWT_ISSUER=https://34-172-137-225.sslip.io/realms/stock-platform
+      - JWT_ISSUER=https://34-45-37-158.sslip.io/realms/stock-platform
 
 # The exact build of each image: the commit it was built from (.github/workflows/images.yml).
 images:
-  - { name: mistorbosz/stock-keycloak, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-ingestor, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-consumer, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-sse-service, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-bff, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-portfolio, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-mailer, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
-  - { name: mistorbosz/stock-frontend, newTag: 26ec30bf262b696f918f4fa8b9532958b9dbf908 }
+  - { name: mistorbosz/stock-keycloak, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-ingestor, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-consumer, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-sse-service, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-bff, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-portfolio, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-mailer, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
+  - { name: mistorbosz/stock-frontend, newTag: 10833fb9164bee4bbdda1784e0bc3640a636affc }
 
 # Two of each service a browser depends on, so one can restart. The rest stay at one; the
 # ingestor must (base/ingestor).
