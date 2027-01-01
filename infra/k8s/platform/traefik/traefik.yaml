@@ -51,7 +51,7 @@ spec:
             # Configuration comes from Gateway API objects only.
             - --providers.kubernetesgateway=true
             # The address shown in `kubectl get gateway`: the load balancer's static IP.
-            - --providers.kubernetesgateway.statusaddress.ip=34.172.137.225
+            - --providers.kubernetesgateway.statusaddress.ip=34.45.37.158
             # One line per request in the Pod's log.
             - --accesslog=true
             - --global.checknewversion=false
@@ -89,7 +89,7 @@ metadata:
   namespace: platform
 spec:
   selector: { app: traefik }
-  externalIPs: [34.172.137.225]
+  externalIPs: [34.45.37.158]
   ports:
     - { name: web, port: 80, targetPort: web }
     - { name: websecure, port: 443, targetPort: websecure }
