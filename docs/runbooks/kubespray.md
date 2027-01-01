@@ -1,6 +1,6 @@
 # Runbook: the Kubespray cluster
 
-The lab cluster: three VMs from `infra/terraform` (`cp-1`, `worker-1`, `worker-2`, zone `us-central1-a`), Kubernetes installed by Kubespray from `infra/ansible`. Nothing has a public IP: SSH and the Kubernetes API go through IAP tunnels from the laptop.
+The lab cluster: four VMs from `infra/terraform` (`cp-1`, `worker-1`, `worker-2` and, for the monitoring, `worker-3`, zone `us-central1-a`), Kubernetes installed by Kubespray from `infra/ansible`. Nothing has a public IP: SSH and the Kubernetes API go through IAP tunnels from the laptop.
 
 | What | Where |
 |---|---|
@@ -65,7 +65,7 @@ kubectl get nodes
 
 ## Check the cluster
 
-All three nodes `Ready`, then two `nginx` Pods on different workers that reach each other by Service name (cross-node Pod traffic goes through Calico's VXLAN tunnel, so this also checks the firewall):
+All four nodes `Ready`, then two `nginx` Pods on different workers that reach each other by Service name (cross-node Pod traffic goes through Calico's VXLAN tunnel, so this also checks the firewall):
 
 ```bash
 kubectl get nodes -o wide
