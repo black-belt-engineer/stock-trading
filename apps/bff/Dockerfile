@@ -15,6 +15,7 @@ COPY packages/errors ./packages/errors
 COPY packages/logger ./packages/logger
 COPY packages/redis ./packages/redis
 COPY packages/schemas ./packages/schemas
+COPY packages/telemetry ./packages/telemetry
 COPY apps/bff ./apps/bff
 
 RUN pnpm install --frozen-lockfile
@@ -35,4 +36,5 @@ COPY --from=builder /out/ ./
 USER nodejs
 EXPOSE 3005
 # Node is PID 1, so SIGTERM reaches the app's shutdown handler (packages/env).
-CMD ["node", "dist/index.js"]
+# --import loads the telemetry first, so it can wrap the libraries the app imports.
+CMD ["node", "--import", "@stock-platform/telemetry", "dist/index.js"]

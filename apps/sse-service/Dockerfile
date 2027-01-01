@@ -19,6 +19,7 @@ COPY packages/market-store ./packages/market-store
 COPY packages/redis ./packages/redis
 COPY packages/schemas ./packages/schemas
 COPY packages/symbols ./packages/symbols
+COPY packages/telemetry ./packages/telemetry
 COPY packages/types ./packages/types
 COPY apps/sse-service ./apps/sse-service
 
@@ -40,4 +41,5 @@ COPY --from=builder /out/ ./
 USER nodejs
 EXPOSE 3003
 # Node is PID 1, so SIGTERM reaches the app's shutdown handler (packages/env).
-CMD ["node", "dist/index.js"]
+# --import loads the telemetry first, so it can wrap the libraries the app imports.
+CMD ["node", "--import", "@stock-platform/telemetry", "dist/index.js"]
