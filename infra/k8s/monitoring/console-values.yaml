@@ -1,0 +1,11 @@
+# Redpanda Console: a web page to look at topics, messages and consumer groups. It has no login
+# and can also delete things, so it stays reachable through port-forward only.
+config:
+  kafka:
+    brokers: [redpanda.data.svc:9092]
+
+nodeSelector: { kubernetes.io/hostname: worker-3 }
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }
