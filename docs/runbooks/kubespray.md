@@ -45,7 +45,7 @@ The first `gcloud compute ssh <node> --zone us-central1-a --tunnel-through-iap` 
    ../.venv/bin/ansible-playbook -i ../inventory/inventory.ini -u "$OSLOGIN_USER" -b cluster.yml
    ```
 
-4. Install the add-ons (Gateway, certificates, disks, metrics): `docs/runbooks/cluster-addons.md`.
+4. Install the add-ons (Gateway, certificates, disks, metrics): `docs/runbooks/cluster-addons.md`. The monitoring comes last: `docs/runbooks/monitoring.md`.
 
 ## Reach the API
 

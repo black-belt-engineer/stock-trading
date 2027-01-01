@@ -1,0 +1,49 @@
+# Loki stores the logs: everything in one Pod, files inside the Pod. Like Prometheus, it
+# forgets them when the Pod is deleted.
+deploymentMode: Monolithic
+
+loki:
+  # One tenant, no login. Only reachable inside the cluster.
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: { prefix: loki_index_, period: 24h }
+
+singleBinary:
+  replicas: 1
+  # Loads alert rules from ConfigMaps. There are none.
+  sidecar: false
+  persistence:
+    enabled: false
+  nodeSelector: { kubernetes.io/hostname: worker-3 }
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# The chart's other way to run Loki, split into three parts: off.
+read:
+  replicas: 0
+write:
+  replicas: 0
+backend:
+  replicas: 0
+
+# Extras for large installations: off.
+gateway:
+  enabled: false
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false

@@ -1,0 +1,8 @@
+# Tempo stores the traces. The apps send them to port 4318 (OpenTelemetry over HTTP). One Pod,
+# files inside the Pod, kept for 24 hours (the chart's default).
+tempo:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+nodeSelector: { kubernetes.io/hostname: worker-3 }

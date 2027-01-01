@@ -1,0 +1,51 @@
+# Alloy collects the logs: it reads every Pod's output through the Kubernetes API (as
+# `kubectl logs -f` does) and sends it to Loki. One Pod is enough for the whole cluster.
+controller:
+  type: deployment
+  nodeSelector: { kubernetes.io/hostname: worker-3 }
+
+alloy:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  configMap:
+    content: |
+      // 1. Find all Pods.
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // 2. Keep these facts about each Pod as labels, to search by in Grafana.
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          target_label  = "app"
+        }
+      }
+
+      // 3. Read their logs.
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      // 4. Send them to Loki.
+      loki.write "loki" {
+        endpoint {
+          url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+        }
+      }
