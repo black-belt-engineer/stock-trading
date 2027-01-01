@@ -12,6 +12,38 @@ prometheus:
     resources:
       requests: { cpu: 200m, memory: 1Gi }
       limits: { memory: 2Gi }
+    # Redpanda's own metrics: lag, messages, latency, disk.
+    additionalScrapeConfigs:
+      - job_name: redpanda
+        metrics_path: /public_metrics
+        static_configs:
+          - targets: [redpanda.data.svc:9644]
+
+# Two alerts for Kafka. They show up in Prometheus and Grafana only (no Alertmanager, see below).
+additionalPrometheusRulesMap:
+  kafka:
+    groups:
+      - name: kafka
+        rules:
+          # Lag: the newest message's number minus the last one the group finished.
+          - record: kafka_consumer_lag
+            expr: |
+              sum by (redpanda_group, redpanda_topic) (
+                redpanda_kafka_max_offset
+                - on (redpanda_topic, redpanda_partition) group_right ()
+                redpanda_kafka_consumer_group_committed_offset
+              )
+          # 1000 prices are about a minute of work at the normal rate.
+          - alert: KafkaConsumerBehind
+            expr: kafka_consumer_lag > 1000
+            for: 5m
+            annotations:
+              summary: "{{ $labels.redpanda_group }} is {{ $value }} messages behind on {{ $labels.redpanda_topic }}"
+          - alert: KafkaConsumerGone
+            expr: redpanda_kafka_consumer_group_consumers == 0
+            for: 5m
+            annotations:
+              summary: "Nobody is reading for the group {{ $labels.redpanda_group }}"
 
 grafana:
   nodeSelector: { kubernetes.io/hostname: worker-3 }

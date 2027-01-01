@@ -1,4 +1,4 @@
-# What the Helm charts do not bring: the namespace, Headlamp's role and the apps' dashboard.
+# What the Helm charts do not bring: the namespace, Headlamp's role and our two dashboards.
 # Apply this first, then install the charts (docs/runbooks/monitoring.md).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -11,6 +11,11 @@ resources:
 configMapGenerator:
   - name: apps-dashboard
     files: [apps-dashboard.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+  - name: kafka-dashboard
+    files: [kafka-dashboard.json]
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }

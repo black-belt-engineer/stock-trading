@@ -1,6 +1,7 @@
 # Who may connect to the data services: Pods in `apps` and `identity` (phase 25), and Pods
-# in `data` itself (the backup, the topics Job, Redpanda's own admin calls). Everything else
-# is refused. Calico enforces NetworkPolicies. Outgoing traffic is not restricted.
+# in `data` itself (the backup, the topics Job, Redpanda's own admin calls). The second policy
+# below adds the monitoring, for Redpanda only. Everything else is refused. Calico enforces
+# NetworkPolicies. Outgoing traffic is not restricted.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -20,3 +21,21 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: identity
         - podSelector: {}
+---
+# The monitoring may reach Redpanda, and nothing else here: Prometheus reads its metrics (9644),
+# Redpanda Console its topics (9092).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redpanda-from-monitoring
+spec:
+  podSelector:
+    matchLabels: { app: redpanda }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - port: 9644
+        - port: 9092
