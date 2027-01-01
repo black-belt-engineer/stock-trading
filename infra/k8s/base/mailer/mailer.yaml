@@ -22,6 +22,7 @@ spec:
           image: mistorbosz/stock-mailer
           envFrom:
             - configMapRef: { name: mailer }
+            - configMapRef: { name: telemetry }
           ports:
             - { name: http, containerPort: 3007 }
           # Readiness checks what the service needs; liveness only that the process answers.

@@ -23,6 +23,7 @@ spec:
           image: mistorbosz/stock-ingestor
           envFrom:
             - configMapRef: { name: ingestor }
+            - configMapRef: { name: telemetry }
           ports:
             - { name: http, containerPort: 3001 }
           # Readiness checks what the service needs; liveness only that the process answers.

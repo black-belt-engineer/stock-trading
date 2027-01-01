@@ -8,6 +8,7 @@ configMapGenerator:
     literals:
       # production: the session cookie is __Host-session, with Secure.
       - NODE_ENV=production
+      - OTEL_SERVICE_NAME=bff
       - REDIS_URL=redis://redis.data.svc:6379
       # Where the bff itself calls Keycloak. The public address, KEYCLOAK_ISSUER_URL, and
       # PUBLIC_ORIGIN are in the overlay.

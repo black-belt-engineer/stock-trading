@@ -49,6 +49,7 @@ spec:
           image: mistorbosz/stock-bff
           envFrom:
             - configMapRef: { name: bff }
+            - configMapRef: { name: telemetry }
             - secretRef: { name: bff }
           ports:
             - { name: http, containerPort: 3005 }

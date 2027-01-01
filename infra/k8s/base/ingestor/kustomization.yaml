@@ -7,5 +7,6 @@ configMapGenerator:
   - name: ingestor
     literals:
       - NODE_ENV=production
+      - OTEL_SERVICE_NAME=ingestor
       - KAFKA_BROKERS=redpanda.data.svc:9092
       - REDIS_URL=redis://redis.data.svc:6379

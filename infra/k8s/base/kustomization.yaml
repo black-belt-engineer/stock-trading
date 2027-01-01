@@ -15,3 +15,15 @@ resources:
   - portfolio
   - mailer
   - frontend
+
+# Where the six Node services send their traces and metrics (packages/telemetry): Tempo and
+# Prometheus, docs/runbooks/monitoring.md. While these are not installed, the services run as
+# usual and the data is dropped. Each service sets its OTEL_SERVICE_NAME in its own ConfigMap.
+configMapGenerator:
+  - name: telemetry
+    namespace: apps
+    literals:
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo.monitoring.svc:4318/v1/traces
+      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus-operated.monitoring.svc:9090/api/v1/otlp/v1/metrics
+      # Logs go to stdout, where Alloy picks them up.
+      - OTEL_LOGS_EXPORTER=none

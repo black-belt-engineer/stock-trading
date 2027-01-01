@@ -52,6 +52,7 @@ spec:
           image: mistorbosz/stock-portfolio
           envFrom:
             - configMapRef: { name: portfolio }
+            - configMapRef: { name: telemetry }
             - secretRef: { name: portfolio }
           ports:
             - { name: http, containerPort: 3006 }

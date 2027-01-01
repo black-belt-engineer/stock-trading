@@ -7,6 +7,7 @@ configMapGenerator:
   - name: mailer
     literals:
       - NODE_ENV=production
+      - OTEL_SERVICE_NAME=mailer
       - KAFKA_BROKERS=redpanda.data.svc:9092
       - REDIS_URL=redis://redis.data.svc:6379
       - KEYCLOAK_INTERNAL_URL=http://keycloak.identity.svc:8080/realms/stock-platform

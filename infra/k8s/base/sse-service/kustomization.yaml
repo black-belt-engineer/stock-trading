@@ -7,6 +7,7 @@ configMapGenerator:
   - name: sse-service
     literals:
       - NODE_ENV=production
+      - OTEL_SERVICE_NAME=sse-service
       - REDIS_URL=redis://redis.data.svc:6379
       # Keycloak's public keys, on its internal address. JWT_ISSUER is in the overlay.
       - JWKS_URL=http://keycloak.identity.svc:8080/realms/stock-platform/protocol/openid-connect/certs
