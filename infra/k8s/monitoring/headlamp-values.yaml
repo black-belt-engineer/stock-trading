@@ -1,0 +1,12 @@
+# Headlamp: a web page that shows what runs in the cluster. It can only look: the login token
+# belongs to this chart's ServiceAccount, which gets the read-only role from headlamp-role.yaml
+# instead of the chart's default, cluster-admin.
+clusterRoleBinding:
+  create: true
+  clusterRoleName: headlamp-read-only
+
+nodeSelector: { kubernetes.io/hostname: worker-3 }
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }

@@ -1,0 +1,8 @@
+# What the Helm charts do not bring: the namespace and Headlamp's role.
+# Apply this first, then install the charts (docs/runbooks/monitoring.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - headlamp-role.yaml
