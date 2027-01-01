@@ -5,6 +5,7 @@ output "nodes" {
     (google_compute_instance.cp_1.name)     = google_compute_instance.cp_1.network_interface[0].network_ip
     (google_compute_instance.worker_1.name) = google_compute_instance.worker_1.network_interface[0].network_ip
     (google_compute_instance.worker_2.name) = google_compute_instance.worker_2.network_interface[0].network_ip
+    (google_compute_instance.worker_3.name) = google_compute_instance.worker_3.network_interface[0].network_ip
   }
 }
 

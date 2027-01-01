@@ -7,7 +7,7 @@ Everything in GCP is created from this folder, except the bootstrap below. One e
 | `backend.tf` | Where the state is kept: the GCS bucket from the bootstrap |
 | `main.tf` | Version pins, the provider, the billing budget, the APIs |
 | `network.tf` | VPC `lab`, subnet `nodes` (10.10.0.0/24), Cloud Router and NAT, firewall rules |
-| `vms.tf` | The nodes' service account (with the disk driver's roles) and the three on-demand VMs: `cp-1`, `worker-1`, `worker-2` |
+| `vms.tf` | The nodes' service account (with the disk driver's roles) and the four on-demand VMs: `cp-1`, `worker-1`, `worker-2`, `worker-3` (monitoring) |
 | `gateway.tf` | Static IP `gateway`, the passthrough load balancer for 80/443 to the workers, firewall `allow-gateway` |
 | `outputs.tf` | Node names and internal IPs, the gateway IP |
 | `variables.tf` | `project_id`, `region`, `billing_account` |
@@ -57,7 +57,7 @@ terraform apply     # makes the changes, after asking
 
 ## Tear the cluster down
 
-The VMs cost money every hour they exist (roughly 5.5 USD a day for the three VMs and NAT, plus about 0.7 USD a day for the load balancer and its IP). When you are done, destroy the network, the service account, the static IP and the health check, and everything that depends on them (VMs, NAT, load balancer, firewall rules, IAM bindings, including the nodes' access to the secrets and the backup bucket): 35 resources since phase 24. The budget, the APIs and the custom role `pdCsiDriver` stay (a deleted custom role blocks its ID for 7 days, and it costs nothing):
+The VMs cost money every hour they exist (roughly 7 USD a day for the four VMs and NAT, plus about 0.7 USD a day for the load balancer and its IP). When you are done, destroy the network, the service account, the static IP and the health check, and everything that depends on them (VMs, NAT, load balancer, firewall rules, IAM bindings, including the nodes' access to the secrets and the backup bucket): 36 resources. The budget, the APIs and the custom role `pdCsiDriver` stay (a deleted custom role blocks its ID for 7 days, and it costs nothing):
 
 ```bash
 terraform destroy -target=google_compute_network.lab -target=google_service_account.nodes \

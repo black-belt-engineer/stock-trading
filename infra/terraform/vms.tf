@@ -1,4 +1,4 @@
-# The three cluster nodes, all in zone us-central1-a. Ubuntu 24.04 LTS, pinned to one image
+# The four cluster nodes, all in zone us-central1-a. Ubuntu 24.04 LTS, pinned to one image
 # build so a newer image never makes Terraform replace a running node.
 
 # The identity the nodes run as, instead of the default Compute Engine account (which has
@@ -144,6 +144,49 @@ resource "google_compute_instance" "worker_1" {
 
 resource "google_compute_instance" "worker_2" {
   name           = "worker-2"
+  zone           = "us-central1-a"
+  machine_type   = "e2-standard-2"
+  tags           = ["worker"]
+  can_ip_forward = true
+
+  # Written out, because Terraform keeps the old value when the block is simply left out.
+  scheduling {
+    provisioning_model = "STANDARD"
+    preemptible        = false
+    automatic_restart  = true
+  }
+
+  boot_disk {
+    initialize_params {
+      image = "ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20261217"
+      size  = 30
+      type  = "pd-balanced"
+    }
+  }
+
+  network_interface {
+    subnetwork = google_compute_subnetwork.nodes.id
+  }
+
+  metadata = {
+    enable-oslogin = "TRUE"
+  }
+
+  service_account {
+    email  = google_service_account.nodes.email
+    scopes = ["cloud-platform"]
+  }
+
+  # As on worker-1: leave the disk driver's disks alone.
+  lifecycle {
+    ignore_changes = [attached_disk]
+  }
+}
+
+# For the monitoring stack (infra/k8s/monitoring), so it does not take CPU from the apps. Not in
+# the load balancer's group (gateway.tf): visitors still come in through worker-1 and worker-2.
+resource "google_compute_instance" "worker_3" {
+  name           = "worker-3"
   zone           = "us-central1-a"
   machine_type   = "e2-standard-2"
   tags           = ["worker"]
